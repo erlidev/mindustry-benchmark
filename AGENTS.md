@@ -55,6 +55,12 @@ The dev machine has ~6 GB free RAM and agents may run concurrently. Cap worker h
 most 2 worker JVMs at once in tests, limit Gradle (`org.gradle.jvmargs=-Xmx1g`, `--max-workers=2`, stop
 daemons when done), and never leave JVMs or daemons running.
 
+## Gameplay play-tests with Claude
+
+When launching a Claude session to play an episode (e.g. `claude -p` with the MCP server attached), default to
+Sonnet 5.5 at medium effort (`--model claude-sonnet-5-5 --effort medium` or equivalent). Do not use Opus for
+play-tests unless the owner asks; it is too expensive.
+
 ## Conventions
 
 - **Python**: managed with `uv` (root `pyproject.toml`), Python ≥ 3.11, type hints, `ruff` for lint/format,
