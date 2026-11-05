@@ -1,0 +1,35 @@
+id: survival/ground-zero-15
+title: Ground Zero - survive 15 waves
+map: serpulo/groundZero
+mode: survival
+# The built-in map holds its wave timer behind tutorial objectives and starts with an empty loadout, so the
+# scenario sets a real wave clock and a starting loadout: first wave after 120 s, then one every 60 s.
+rules:
+  winWave: 15
+  waveTimer: true
+  initialWaveSpacing: 7200
+  waveSpacing: 3600
+  loadout: {copper: 500, lead: 100}
+  fog: false
+  bannedBlocks: [lancer]
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 108000
+  max_turns: 400
+  max_tool_calls: 4000
+scoring:
+  metric: waves_survived
+  target: 15
+  # raw metric of the baselines (mean over seeds 0-2); filled in by `mdb baseline` / docs/STATUS.md
+  idle_baseline: 1
+  reference: 15
+knowledge_tools: true
+show_objectives: false  # the map's tutorial objectives are irrelevant here
+briefing: |
+  Survive 15 waves on Ground Zero. Enemies (daggers, flares, later maces) spawn at the top of the map and
+  walk or fly to your core. You lose if your core is destroyed. You win when wave 15 is reached and no enemies
+  are left. Your score is the number of waves survived (max 15).
+  Copper and lead ore lie close to the core; mechanical drills on ore plus conveyors into the core give income.
+  Duos shoot copper ammo and can be fed straight from a drill or a conveyor line.
