@@ -25,7 +25,7 @@ final class Common{
         String t = p.str("team", null);
         if(t != null){
             if(t.equalsIgnoreCase("enemy")) return state.rules.waveTeam;
-            if(t.equalsIgnoreCase("own") || t.equalsIgnoreCase("self")){
+            if(t.equalsIgnoreCase("own") || t.equalsIgnoreCase("self") || t.equalsIgnoreCase("all")){
                 // fall through to slot / default
             }else{
                 try{

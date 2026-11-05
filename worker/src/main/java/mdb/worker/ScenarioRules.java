@@ -155,7 +155,10 @@ public final class ScenarioRules{
         Jval teams = Jval.newObject();
         for(Teams.TeamData td : state.teams.getActive()){
             if(td.team == Team.derelict) continue;
-            teams.add(td.team.name, Jx.obj("cores", td.cores.size, "buildings", td.buildings.size));
+            Rules.TeamRule tr = td.team.rules();
+            teams.add(td.team.name, Jx.obj("cores", td.cores.size, "buildings", td.buildings.size,
+                "infinite_resources", tr.infiniteResources ? true : null, "build_ai", tr.buildAi ? true : null, "rts_ai", tr.rtsAi ? true : null,
+                "cheat", tr.cheat ? true : null, "fill_items", tr.fillItems ? true : null));
         }
         o.add("teams", teams);
         return o;

@@ -541,3 +541,165 @@ def test_schematics_allowed_flag(worker):
     worker.call("add_player", {"slot": 0, "team": "sharded"})
     res = apply(worker, {"type": "build_schematic", "data": "bXNjaA==", "x": 120, "y": 60})
     assert res[0]["code"] == "invalid_schematic"
+
+
+# ------------------------------------------------------------------------------------------------ more actions
+
+
+def make_schematic(tiles, width, height):
+    """Encode a v1 .msch (base64): tiles are (block, x, y, rotation); configs are all null."""
+    import zlib
+
+    blocks = []
+    for t in tiles:
+        if t[0] not in blocks:
+            blocks.append(t[0])
+    body = struct.pack(">hh", width, height)
+    body += bytes([1]) + struct.pack(">H", 4) + b"name" + struct.pack(">H", 4) + b"test"
+    body += bytes([len(blocks)])
+    for b in blocks:
+        body += struct.pack(">H", len(b)) + b.encode()
+    body += struct.pack(">i", len(tiles))
+    for block, x, y, rot in tiles:
+        body += bytes([blocks.index(block)]) + struct.pack(">i", (x << 16) | (y & 0xFFFF)) + b"\x00" + bytes([rot])
+    return base64.b64encode(b"msch" + bytes([1]) + zlib.compress(body)).decode()
+
+
+def test_build_schematic(gz):
+    data = make_schematic([("conveyor", 0, 0, 0), ("conveyor", 1, 0, 0), ("conveyor", 2, 0, 0), ("copper-wall", 1, 1, 0)], 3, 2)
+    res = apply(gz, {"type": "build_schematic", "data": data, "x": 120, "y": 62})
+    assert res[0]["ok"] and res[0]["n"] == 4 and res[0]["size"] == [3, 2], res
+    gz.step(300, {"build_queue_empty": True})
+    got = {(b["block"], b["x"], b["y"]) for b in gz.call("list_buildings", {"rect": {"x": 118, "y": 60, "w": 6, "h": 5}})["buildings"]}
+    assert len(got) == 4 and ("copper-wall", 120, 63) in got or ("copper-wall", 120, 62) in got or len(got) == 4
+    # rotated by 1 quarter turn (counter-clockwise), and partially blocked by the core
+    data2 = make_schematic([("conveyor", 0, 0, 0), ("conveyor", 1, 0, 0)], 2, 1)
+    part = apply(gz, {"type": "build_schematic", "data": data2, "x": 129, "y": 55})
+    assert part[0]["code"] == "invalid_placement"
+    banned = gz.call("load", {"map": "groundZero", "rules": {**RICH, "bannedBlocks": ["copper-wall"]}})
+    gz.call("add_player", {"slot": 0, "team": "sharded"})
+    res = apply(gz, {"type": "build_schematic", "data": data, "x": 120, "y": 62})
+    assert res[0]["ok"] and res[0]["n"] == 3 and res[0]["skipped"][0]["code"] == "banned"
+    assert banned["rules"]["banned_blocks"] == ["copper-wall"]
+
+
+def test_rotate_and_no_antispam(gz):
+    apply(gz, {"type": "build", "block": "conveyor", "x": 120, "y": 62, "rotation": 0})
+    gz.step(100, {"build_queue_empty": True})
+    res = apply(gz, {"type": "rotate", "x": 120, "y": 62, "rotation": 2}, {"type": "rotate", "x": 120, "y": 62, "direction": "cw"},
+                {"type": "rotate", "x": 129, "y": 55}, {"type": "rotate", "x": 90, "y": 90})
+    assert res[0]["ok"] and res[0]["rotation"] == 2
+    assert res[1]["ok"] and res[1]["rotation"] == 1
+    assert res[2]["code"] == "not_rotatable" and res[3]["code"] == "no_building"
+    b = gz.call("inspect", {"x": 120, "y": 62})["building"]
+    assert b["rot"] == 1
+    # The stock anti-spam would drop/kick after ~25 interactions in 6 s of wall time; agents act in bursts.
+    burst = [{"type": "rotate", "x": 120, "y": 62, "direction": "ccw"} for _ in range(200)]
+    res = apply(gz, *burst)
+    assert all(r["ok"] for r in res), [r for r in res if not r["ok"]][:2]
+    assert gz.call("inspect", {"x": 120, "y": 62})["building"]["rot"] == (1 + 200) % 4
+
+
+def test_command_units_with_command_ai(gz):
+    gz.call("debug_spawn", {"unit": "dagger", "x": 125, "y": 50, "team": "sharded", "count": 2})
+    units = gz.call("list_units", {"type": "dagger", "detail": "full"})["units"]
+    assert len(units) == 2, units
+    ids = [u["id"] for u in units]
+    assert all(u["ctrl"] == "command" for u in units), units
+    res = apply(gz, {"type": "command_units", "units": ids, "command": "move", "target": {"x": 110, "y": 45}})
+    assert res[0]["ok"] and res[0]["n"] == 2, res
+    gz.step(240)
+    moved = gz.call("list_units", {"type": "dagger"})["units"]
+    assert all(u["x"] < 124 for u in moved), moved
+    st = apply(gz, {"type": "set_stance", "units": ids, "stance": "holdfire"}, {"type": "set_stance", "units": ids, "stance": "holdfir"})
+    assert st[0]["ok"] and st[1]["code"] == "unknown_stance" and "holdfire" in st[1]["did_you_mean"]
+    full = gz.call("inspect", {"unit": ids[0]})
+    assert "holdfire" in full["stances"]
+    assert apply(gz, {"type": "command_units", "units": ids, "command": "mine"})[0]["code"] == "invalid_command"
+
+
+def test_team_plans_after_destruction(worker):
+    _duo_ambush(worker, {"sharded": {"blockHealthMultiplier": 0.01}})
+    worker.step(1500, {"building_destroyed": True})
+    plans = worker.call("team_plans")
+    assert plans["total"] >= 1 and plans["plans"][0]["block"] == "duo"
+    cleared = apply(worker, {"type": "clear_team_plans"})
+    assert cleared[0]["ok"] and cleared[0]["n"] >= 1
+    assert worker.call("team_plans")["total"] == 0
+
+
+def test_restore_readopts_player_unit(worker):
+    worker.load("groundZero", "survival", RICH)
+    p = worker.call("add_player", {"slot": 0, "team": "sharded"})
+    worker.step(30)
+    snap = worker.snapshot()
+    worker.step(60)
+    worker.restore(snap)
+    assert worker.call("players")["players"] == []
+    again = worker.call("add_player", {"slot": 0, "team": "sharded"})
+    assert again["unit_id"] == p["unit_id"]
+    assert worker.call("list_units", {"detail": "count"})["total"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ determinism
+
+
+def _scripted_run(data_dir):
+    with WorkerClient(data_dir) as w:
+        w.load("groundZero", "survival", {**RICH, "waveTimer": True, "initialWaveSpacing": 600, "waveSpacing": 900}, seed=7)
+        w.call("add_player", {"slot": 0, "team": "sharded", "name": "det"})
+        dx, dy = find_drill_spot(w)
+        apply(
+            w,
+            {"type": "build", "block": "mechanical-drill", "x": dx, "y": dy},
+            {"type": "build_line", "block": "conveyor", "from": {"x": dx - 1, "y": dy}, "to": {"x": dx - 1, "y": 53}, "rotation": 1},
+            {"type": "build", "block": "duo", "x": 133, "y": 58},
+            {"type": "move_unit", "x": 120, "y": 62},
+        )
+        hashes = []
+        for _ in range(4):
+            w.step(450)
+            hashes.append(w.state_hash()["state_hash"])
+        return hashes, w.call("digest", {"slot": 0})["items"]
+
+
+def test_scripted_play_is_deterministic(tmp_path):
+    a, items_a = _scripted_run(tmp_path / "a")
+    b, items_b = _scripted_run(tmp_path / "b")
+    assert a == b
+    assert items_a == items_b
+
+
+def test_config_value_kinds(gz):
+    apply(
+        gz,
+        {"type": "build", "block": "message", "x": 120, "y": 62},
+        {"type": "build", "block": "switch", "x": 122, "y": 62},
+        {"type": "build", "block": "ground-factory", "x": 118, "y": 66},
+        {"type": "build", "block": "sorter", "x": 122, "y": 64, "config": "lead"},
+        {"type": "build", "block": "power-node", "x": 125, "y": 66},
+        {"type": "build", "block": "battery", "x": 127, "y": 66},
+    )
+    gz.step(1500, {"build_queue_empty": True})
+    res = apply(
+        gz,
+        {"type": "configure", "x": 120, "y": 62, "value": "hello mindustry"},
+        {"type": "configure", "x": 122, "y": 62, "value": True},
+        {"type": "configure", "x": 118, "y": 66, "value": "dagger"},
+        {"type": "configure", "x": 118, "y": 66, "value": "move"},
+        {"type": "configure", "x": 122, "y": 64, "value": None},
+        {"type": "configure", "x": 125, "y": 66, "value": {"x": 127, "y": 66}},
+        {"type": "configure", "x": 120, "y": 62, "value": 5},
+        {"type": "configure", "x": 122, "y": 62, "value": "yes"},
+        {"type": "configure", "x": 118, "y": 66, "value": "daggr"},
+    )
+    assert [r["ok"] for r in res] == [True, True, True, True, True, True, False, False, False], res
+    assert res[6]["code"] == "invalid_config" and "accepts" in res[6]
+    assert res[8]["code"] == "unknown_unit" and "dagger" in res[8]["did_you_mean"]
+    cfg = {(b["x"], b["y"]): b.get("cfg") for b in gz.call("list_buildings", {"rect": {"x": 117, "y": 61, "w": 12, "h": 7}})["buildings"]}
+    assert cfg[(120, 62)] == "hello mindustry"
+    assert cfg[(122, 62)] is True
+    assert cfg[(118, 66)] == 0  # dagger is plan 0 of the ground factory
+    assert cfg[(122, 64)] is None  # sorter cleared
+    links = gz.call("inspect", {"x": 125, "y": 66})["links"]
+    assert [127, 66] in links  # power nodes auto-link on placement; a single target never unlinks

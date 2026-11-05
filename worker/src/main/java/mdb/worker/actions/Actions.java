@@ -628,6 +628,7 @@ public class Actions{
             if(dir.equals("cw")) steps = 3;
             else if(!dir.equals("ccw")) throw new ActionError("invalid_params", "direction must be 'cw' or 'ccw' (or pass rotation 0..3)");
         }
+        int finalRotation = Mathf.mod(b.rotation + steps, 4);
         if(c.apply){
             Player pl = player(c);
             try{
@@ -640,7 +641,7 @@ public class Actions{
                 throw new ActionError("not_permitted", e.getMessage());
             }
         }
-        return Jx.obj("rotation", Mathf.mod(b.rotation + steps, 4));
+        return Jx.obj("rotation", finalRotation);
     }
 
     private Jval configure(Ctx c, Jval a){
@@ -674,6 +675,18 @@ public class Actions{
             if(bad.size > 0){
                 throw new ActionError("invalid_link", bad.size + " power link target(s) invalid, e.g. (" + bad.first().getInt("x", 0) + "," + bad.first().getInt("y", 0) + "): " + bad.first().getString("why", ""))
                     .with("bad", Jx.arr(bad)).with("laser_range", pn.laserRange);
+            }
+        }else if(value instanceof Integer pos && b.block instanceof PowerNode pn){
+            // The engine toggles on an integer position; a single target means "make sure it is linked".
+            Building other = world.build(pos);
+            if(other == null || !pn.linkValid(b, other)){
+                throw new ActionError("invalid_link", "cannot link " + pn.name + " to " + (other == null ? "an empty tile" : other.block.name + " at (" + other.tileX() + "," + other.tileY() + ")")
+                    + " (out of laser range " + pn.laserRange + " tiles, not a power block, or the other node is full); use a list of targets to replace all links")
+                    .with("laser_range", pn.laserRange);
+            }
+            if(b.power.links.contains(pos)){
+                c.warn("noop", "already linked");
+                return null;
             }
         }else if(value instanceof Integer idx && b.block instanceof mindustry.world.blocks.units.UnitFactory uf && (idx < 0 || idx >= uf.plans.size)){
             throw new ActionError("invalid_config", uf.name + " plan index must be 0.." + (uf.plans.size - 1));

@@ -10,6 +10,8 @@ import mdb.worker.actions.*;
 import mindustry.core.*;
 import mindustry.game.*;
 import mindustry.gen.*;
+import mindustry.world.blocks.storage.CoreBlock;
+import mindustry.world.blocks.storage.CoreBlock.*;
 import mindustry.net.*;
 import mindustry.net.Administration.*;
 
@@ -34,6 +36,8 @@ public class PlayerManager{
         /** World-unit move target set by move_unit; consumed in {@link #beforeTick()}. */
         public final Vec2 moveTarget = new Vec2();
         public boolean moving;
+        /** True when the slot took over an existing unit (after a restore) instead of spawning one. */
+        public boolean adopted;
 
         Slot(int id, Team team, String name, String uuid, Player player){
             this.id = id;
@@ -126,6 +130,21 @@ public class PlayerManager{
         Slot slot = new Slot(id, team, name, uuid, player);
         slots.put(id, slot);
         player.add();
+        // After a snapshot restore the saved player units come back as AI-controlled core units (the save holds no
+        // Player entities). Adopt the oldest such unit instead of spawning a second one, so a restored slot keeps its unit.
+        Unit orphan = null;
+        CoreBuild best = team.core();
+        if(best != null){
+            for(Unit u : Groups.unit){
+                if(u.team == team && !u.isPlayer() && u.type == ((CoreBlock)best.block).unitType && (orphan == null || u.id < orphan.id)) orphan = u;
+            }
+        }
+        if(orphan != null){
+            player.unit(orphan);
+            player.set(orphan);
+            slot.adopted = true;
+            return slot;
+        }
         // connectConfirm: instantly respawn, even when the game is "paused" between steps.
         player.deathTimer = 60f; // Player.deathDelay
         player.update();

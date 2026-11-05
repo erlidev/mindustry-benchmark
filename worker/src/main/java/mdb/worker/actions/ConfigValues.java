@@ -82,6 +82,11 @@ public final class ConfigValues{
             }
             return pts.toArray(Point2.class);
         }
+        if(cfg.containsKey(Point2[].class) && cfg.containsKey(Integer.class) && point(v) != null){
+            // a single target tile toggles one link (link if absent, unlink if present)
+            int[] p = point(v);
+            return Point2.pack(p[0], p[1]);
+        }
         if(cfg.containsKey(Point2.class) && point(v) != null){
             int[] p = point(v);
             return new Point2(p[0] - ox, p[1] - oy);
