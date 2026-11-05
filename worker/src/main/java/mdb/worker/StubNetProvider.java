@@ -22,9 +22,8 @@ public class StubNetProvider implements NetProvider{
     @Override public void pingHost(String address, int port, Cons<Host> valid, Cons<Exception> failed){
         failed.get(new IOException("networking disabled in worker"));
     }
-    @Override public void hostServer(int port) throws IOException{
-        throw new IOException("networking disabled in worker");
-    }
+    /** Hosting succeeds without opening a socket: it only flips {@code net.server()} on so handler validation runs. */
+    @Override public void hostServer(int port) throws IOException{}
     @Override public Iterable<? extends NetConnection> getConnections(){ return Collections.emptyList(); }
     @Override public void closeServer(){}
 }

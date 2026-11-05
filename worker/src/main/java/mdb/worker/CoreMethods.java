@@ -32,7 +32,11 @@ public final class CoreMethods{
             String mode = p.str("mode", "survival");
             long seed = p.integer("seed", 0);
             long t0 = System.nanoTime();
-            engine.load(map, mode, p.object("rules"), seed);
+            Jval rulesIn = ScenarioRules.prepare(p.object("rules"));
+            Jval teamRules = p.object("team_rules");
+            engine.load(map, mode, rulesIn, seed);
+            GameplayMethods.worldReplaced();
+            ScenarioRules.postLoad(mode, teamRules);
             Jval r = Jval.newObject();
             r.put("map", state.map.name());
             r.put("width", world.width());
@@ -43,13 +47,14 @@ public final class CoreMethods{
             r.put("load_ms", (System.nanoTime() - t0) / 1_000_000.0);
             r.put("fog", state.rules.fog);
             r.add("rules", rulesSummary());
+            r.add("scenario", ScenarioRules.describe());
             return r;
         });
 
         rpc.register("step", p -> {
             long max = p.integer("max_ticks", 1);
             if(max < 0 || max > 10_000_000) throw RpcException.invalidParams("'max_ticks' must be in 0..10000000");
-            StepConditions until = StepConditions.parse(p.raw("until"));
+            StepConditions until = StepConditions.parse(p.raw("until"), GameplayMethods.teamParam(p, "team", state.rules.defaultTeam));
             Engine.StepResult res = engine.step(max, until);
             Jval r = Jval.newObject();
             r.put("ticks", res.ticks);
@@ -58,6 +63,7 @@ public final class CoreMethods{
             Jval events = Jval.newArray();
             for(Jval e : res.events) events.add(e);
             r.add("events", events);
+            if(res.extra != null) for(var e : res.extra.asObject()) r.add(e.key, e.value);
             return r;
         });
 
@@ -97,6 +103,7 @@ public final class CoreMethods{
             }
             long t0 = System.nanoTime();
             engine.restore(bytes, p.object("extras"));
+            GameplayMethods.worldReplaced();
             Jval r = Jval.newObject();
             r.put("tick", (long)state.tick);
             r.put("load_ms", (System.nanoTime() - t0) / 1_000_000.0);
@@ -124,6 +131,15 @@ public final class CoreMethods{
         r.put("can_game_over", state.rules.canGameOver);
         r.put("fog", state.rules.fog);
         r.put("objectives", state.rules.objectives.all.size);
+        r.put("schematics_allowed", state.rules.schematicsAllowed);
+        r.put("unit_cap", state.rules.unitCap);
+        r.put("build_cost_multiplier", (double)state.rules.buildCostMultiplier);
+        r.put("ghost_blocks", state.rules.ghostBlocks);
+        Jval banned = Jval.newArray();
+        for(var b : state.rules.bannedBlocks) banned.add(b.name);
+        if(banned.asArray().size > 0) r.add(state.rules.blockWhitelist ? "whitelisted_blocks" : "banned_blocks", banned);
+        r.put("default_team", state.rules.defaultTeam.name);
+        r.put("wave_team", state.rules.waveTeam.name);
         Jval loadout = Jval.newObject();
         for(var stack : state.rules.loadout) loadout.put(stack.item.name, stack.amount);
         r.add("loadout", loadout);

@@ -52,6 +52,8 @@ public class Engine{
     public String modeName = "";
     public long seed;
 
+    /** Run once before every tick of {@link #step} (gameplay: drives player movement). */
+    public Runnable beforeTick;
     private Throwable bootFailure;
 
     public Engine(Fi dataDir){
@@ -248,6 +250,8 @@ public class Engine{
             r.tick = (long)state.tick;
             return r;
         }
+        /** Extra result fields (events_dropped, kills) from {@link StepConditions#end}. */
+        public Jval extra;
         until.begin();
         try{
             for(long i = 0; i < maxTicks; i++){
@@ -265,6 +269,7 @@ public class Engine{
             throw RpcException.app("engine_fault", "engine threw during step: " + Strings.getSimpleMessage(t));
         }
         r.tick = (long)state.tick;
+                if(beforeTick != null) beforeTick.run();
         return r;
     }
 
@@ -278,6 +283,9 @@ public class Engine{
         o.put("wavetime", (double)state.wavetime);
         o.put("enemies", state.enemies);
         o.put("game_over", state.gameOver);
+        Jval[] extra = new Jval[1];
+        until.end(r.events, extra);
+        r.extra = extra[0];
         o.put("mode", modeName);
         Jval map = Jval.newObject();
         map.put("name", state.map == null ? "" : state.map.name());

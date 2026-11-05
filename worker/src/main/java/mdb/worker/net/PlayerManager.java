@@ -1,0 +1,164 @@
+package mdb.worker.net;
+
+import arc.*;
+import arc.math.geom.*;
+import arc.struct.*;
+import arc.util.*;
+import mdb.worker.*;
+import mdb.worker.actions.*;
+import mindustry.core.*;
+import mindustry.game.*;
+import mindustry.gen.*;
+import mindustry.net.*;
+import mindustry.net.Administration.*;
+
+import java.io.*;
+
+import static mindustry.Vars.*;
+
+/**
+ * Agent slots as real server-side players (spec "Player representation"). A slot is created the way
+ * {@code NetServer} admits a joiner (core/NetServer.java:291-318, connectConfirm at :999-1028) with an explicit team,
+ * a distinct uuid, and a {@link LoopbackConnection}. {@code Vars.net} is switched to "hosting" (the stub provider opens
+ * no socket) so {@code net.server()} is true and the {@code InputHandler} validation branches run.
+ */
+public class PlayerManager{
+    /** One agent slot. */
+    public static final class Slot{
+        public final int id;
+        public final Team team;
+        public final String name;
+        public final String uuid;
+        public final Player player;
+        /** World-unit move target set by move_unit; consumed in {@link #beforeTick()}. */
+        public final Vec2 moveTarget = new Vec2();
+        public boolean moving;
+
+        Slot(int id, Team team, String name, String uuid, Player player){
+            this.id = id;
+            this.team = team;
+            this.name = name;
+            this.uuid = uuid;
+            this.player = player;
+        }
+
+        public boolean alive(){
+            return player.isAdded() && player.unit() != null && player.unit().isValid();
+        }
+    }
+
+    private final IntMap<Slot> slots = new IntMap<>();
+    private boolean prepared;
+    private final Vec2 tmp = new Vec2();
+
+    public Seq<Slot> all(){
+        Seq<Slot> out = new Seq<>();
+        for(Slot s : slots.values()) out.add(s);
+        out.sort((a, b) -> Integer.compare(a.id, b.id));
+        return out;
+    }
+
+    /** Forget every slot (the world was replaced by load/restore, which removes the player entities). */
+    public void reset(){
+        slots.clear();
+    }
+
+    public Slot get(int id){
+        Slot s = slots.get(id);
+        if(s != null && !s.player.isAdded()){
+            slots.remove(id);
+            return null;
+        }
+        return s;
+    }
+
+    public Slot require(int id){
+        Slot s = get(id);
+        if(s == null) throw RpcException.app("no_player", "no player in slot " + id + "; call add_player(slot, team, name) first");
+        return s;
+    }
+
+    /** Switch the engine into "hosting" mode and neutralise the anti-spam filters. Idempotent. */
+    private void prepareServer(){
+        if(!prepared || !net.server()){
+            try{
+                if(!net.server()) net.host(0);
+            }catch(IOException e){
+                throw RpcException.app("internal_error", "could not enable stub hosting: " + e.getMessage());
+            }
+            // Turn budgets replace the built-in anti-spam: agents legitimately act many times per paused turn.
+            netServer.admins.actionFilters.clear();
+            netServer.admins.chatFilters.clear();
+            Administration.Config.antiSpam.set(false);
+            // Entity/block snapshots only serve remote clients; the loopback connections ignore them.
+            Administration.Config.snapshotInterval.set(Integer.MAX_VALUE);
+            Core.settings.put("blocksync", false);
+            prepared = true;
+        }
+        netServer.assigner = (player, players) -> {
+            for(Slot s : slots.values()) if(s.player == player) return s.team;
+            return state.rules.defaultTeam;
+        };
+    }
+
+    /** Create the player for a slot, spawn its unit from the best core of the team. Replaces an existing slot. */
+    public Slot add(int id, Team team, String name){
+        Slot old = slots.get(id);
+        if(old != null){
+            if(old.player.isAdded()) old.player.remove();
+            slots.remove(id);
+        }
+        if(team.cores().isEmpty()){
+            throw RpcException.app("no_core", "team " + team.name + " has no core to spawn a player from");
+        }
+        prepareServer();
+        String uuid = String.format("mdb-slot-%04d", id);
+        LoopbackConnection con = new LoopbackConnection("slot-" + id, uuid);
+        Player player = Player.create();
+        player.con = con;
+        con.player = player;
+        player.name = name;
+        player.locale = "en";
+        player.admin = false;
+        player.color.set(0xffd37fff);
+        player.team(team);
+        Slot slot = new Slot(id, team, name, uuid, player);
+        slots.put(id, slot);
+        player.add();
+        // connectConfirm: instantly respawn, even when the game is "paused" between steps.
+        player.deathTimer = 60f; // Player.deathDelay
+        player.update();
+        if(player.unit() == null || !player.unit().isValid()){
+            slots.remove(id);
+            player.remove();
+            throw RpcException.app("spawn_failed", "the core did not spawn a unit for the player");
+        }
+        return slot;
+    }
+
+    /** Called once before every tick: drives move_unit targets (the unit moves at its normal speed). */
+    public void beforeTick(){
+        if(slots.isEmpty()) return;
+        for(Slot s : slots.values()){
+            if(!s.moving) continue;
+            Unit u = s.player.unit();
+            if(u == null || !u.isValid()){
+                s.moving = false;
+                continue;
+            }
+            float dst = u.dst(s.moveTarget);
+            if(dst < 2f){
+                s.moving = false;
+                continue;
+            }
+            tmp.set(s.moveTarget).sub(u.x, u.y).setLength(Math.min(u.speed(), dst / 4f + 0.05f));
+            u.movePref(tmp);
+        }
+    }
+
+    /** Unit-ids of slot units, for alerts: the player's unit changes on respawn. */
+    public boolean isSlotUnit(Unit u){
+        for(Slot s : slots.values()) if(s.player.unit() == u) return true;
+        return false;
+    }
+}
