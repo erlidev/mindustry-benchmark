@@ -78,7 +78,7 @@ def find_drill_spot(w, near=(129, 55)):
     """A 2x2 copper patch nearest to `near` with x in 129..131 and y <= 52 (so a conveyor in column x-1 feeds the core)."""
     cells = ore_grid(w, 118, 40, 30, 20)
     best = None
-    for (x, y) in cells:
+    for x, y in cells:
         if 129 <= x <= 131 and y <= 52 and all((x + dx, y + dy) in cells for dx in (0, 1) for dy in (0, 1)):
             d = abs(x - near[0]) + abs(y - near[1])
             if best is None or d < best[0]:
@@ -132,7 +132,13 @@ def test_drill_and_conveyor_raise_copper(gz):
     # Conveyor column just west of the drill, running north into the core's bottom edge (y=54).
     acts = [
         {"type": "build", "block": "mechanical-drill", "x": dx, "y": dy},
-        {"type": "build_line", "block": "conveyor", "from": {"x": dx - 1, "y": dy}, "to": {"x": dx - 1, "y": 53}, "rotation": 1},
+        {
+            "type": "build_line",
+            "block": "conveyor",
+            "from": {"x": dx - 1, "y": dy},
+            "to": {"x": dx - 1, "y": 53},
+            "rotation": 1,
+        },
     ]
     pre = validate(gz, *acts)
     assert all(r["ok"] for r in pre), pre
@@ -202,7 +208,11 @@ def test_insufficient_resources_and_range(worker):
 def test_banned_and_not_buildable(worker):
     worker.load("groundZero", "survival", {**RICH, "bannedBlocks": ["Lancer", "duo"]})
     worker.call("add_player", {"slot": 0, "team": "sharded"})
-    res = validate(worker, {"type": "build", "block": "duo", "x": 120, "y": 60}, {"type": "build", "block": "mechanical-drill", "x": 100, "y": 100})
+    res = validate(
+        worker,
+        {"type": "build", "block": "duo", "x": 120, "y": 60},
+        {"type": "build", "block": "mechanical-drill", "x": 100, "y": 100},
+    )
     assert res[0]["code"] == "banned"
     summary = worker.call("load", {"map": "groundZero", "rules": {"bannedBlocks": ["duo"]}})["rules"]
     assert summary["banned_blocks"] == ["duo"]
@@ -212,11 +222,17 @@ def test_build_line_auto_bridge_over_obstacle(gz):
     # Find a horizontal row near the core with a solid obstacle in between by placing a wall-like block first.
     apply(gz, {"type": "build", "block": "copper-wall", "x": 120, "y": 62})
     gz.step(300, {"build_queue_empty": True})
-    res = apply(gz, {"type": "build_line", "block": "conveyor", "from": {"x": 117, "y": 62}, "to": {"x": 123, "y": 62}})
+    res = apply(
+        gz,
+        {"type": "build_line", "block": "conveyor", "from": {"x": 117, "y": 62}, "to": {"x": 123, "y": 62}},
+    )
     assert res[0]["ok"], res
     assert res[0].get("bridges") == 1, res
     gz.step(600, {"build_queue_empty": True})
-    blocks = {(b["x"], b["y"]): b for b in gz.call("list_buildings", {"rect": {"x": 116, "y": 62, "w": 9, "h": 1}})["buildings"]}
+    blocks = {
+        (b["x"], b["y"]): b
+        for b in gz.call("list_buildings", {"rect": {"x": 116, "y": 62, "w": 9, "h": 1}})["buildings"]
+    }
     bridges = [b for b in blocks.values() if b["block"] == "bridge-conveyor"]
     assert len(bridges) == 2
     start = next(b for b in bridges if "cfg" in b)
@@ -246,7 +262,10 @@ def test_configure_sorter_bridge_and_errors(gz):
     assert res[2]["code"] == "unknown_item" and "copper" in res[2]["did_you_mean"]
     assert res[3]["code"] == "invalid_link"
     assert res[4]["code"] == "no_building"
-    cfg = {(b["x"], b["y"]): b.get("cfg") for b in gz.call("list_buildings", {"near": {"x": 123, "y": 64}, "radius": 6})["buildings"]}
+    cfg = {
+        (b["x"], b["y"]): b.get("cfg")
+        for b in gz.call("list_buildings", {"near": {"x": 123, "y": 64}, "radius": 6})["buildings"]
+    }
     assert cfg[(120, 64)] == "copper"
     assert cfg[(124, 64)] == {"x": 127, "y": 64}
     # unlink with null
@@ -261,7 +280,9 @@ def test_power_node_link_list(gz):
         {"type": "build", "block": "battery", "x": 118, "y": 66},
     )
     gz.step(900, {"build_queue_empty": True})
-    res = apply(gz, {"type": "configure", "x": 120, "y": 66, "value": [{"x": 122, "y": 66}, {"x": 118, "y": 66}]})
+    res = apply(
+        gz, {"type": "configure", "x": 120, "y": 66, "value": [{"x": 122, "y": 66}, {"x": 118, "y": 66}]}
+    )
     assert res[0]["ok"], res
     links = gz.call("inspect", {"x": 120, "y": 66})["links"]
     assert sorted(map(tuple, links)) == [(118, 66), (122, 66)]
@@ -351,11 +372,19 @@ def test_building_destroyed_event(worker):
 
 
 def test_command_units_requires_command_ai(gz):
-    assert apply(gz, {"type": "command_units", "units": [999999], "command": "move"})[0]["code"] == "no_commandable_units"
+    assert (
+        apply(gz, {"type": "command_units", "units": [999999], "command": "move"})[0]["code"]
+        == "no_commandable_units"
+    )
     me = gz.call("digest", {"slot": 0})["me"]["id"]
-    res = apply(gz, {"type": "command_units", "units": [me], "command": "move", "target": {"x": 120, "y": 50}})
+    res = apply(
+        gz, {"type": "command_units", "units": [me], "command": "move", "target": {"x": 120, "y": 50}}
+    )
     assert res[0]["code"] == "no_commandable_units" and "player" in json.dumps(res[0]["skipped"])
-    assert apply(gz, {"type": "command_units", "units": [me], "command": "dance"})[0]["code"] == "unknown_command"
+    assert (
+        apply(gz, {"type": "command_units", "units": [me], "command": "dance"})[0]["code"]
+        == "unknown_command"
+    )
 
 
 def test_move_unit_and_transfer_items(gz):
@@ -381,7 +410,9 @@ def test_move_unit_and_transfer_items(gz):
 def test_chat_ping_and_plans(gz):
     long = "x" * 151
     assert apply(gz, {"type": "team_chat", "text": long})[0]["code"] == "text_too_long"
-    assert apply(gz, {"type": "team_chat", "text": "hello team"}, {"type": "ping", "x": 120, "y": 60})[0]["ok"]
+    assert apply(gz, {"type": "team_chat", "text": "hello team"}, {"type": "ping", "x": 120, "y": 60})[0][
+        "ok"
+    ]
     msgs = gz.call("digest", {"slot": 0, "messages_since": 0})["messages"]
     assert msgs[0]["untrusted_text"] == "hello team" and msgs[1]["kind"] == "ping"
     assert gz.call("team_plans")["total"] == 0
@@ -396,7 +427,7 @@ def test_chat_ping_and_plans(gz):
 def test_validate_mlog_pipeline(worker):
     ok = worker.call("validate_mlog", {"code": "set a 1\nop add a a 1\njump 1 lessThan a 10\nend"})
     assert ok["ok"] and ok["statements"] == 4 and "canonical" in ok
-    bad = worker.call("validate_mlog", {"code": "set a 1\nprint \"unterminated\nend"})
+    bad = worker.call("validate_mlog", {"code": 'set a 1\nprint "unterminated\nend'})
     assert not bad["ok"] and bad["errors"][0]["line"] == 2
     label = worker.call("validate_mlog", {"code": "set a 1\njump nowhere always\nend"})
     assert label["errors"][0]["line"] == 2 and "nowhere" in label["errors"][0]["msg"]
@@ -404,7 +435,9 @@ def test_validate_mlog_pipeline(worker):
     assert dup["errors"][0]["line"] == 3
     many = worker.call("validate_mlog", {"code": "set a 1\n" * 1001})
     assert not many["ok"] and many["errors"][0]["code"] == "too_many_statements"
-    noop = worker.call("validate_mlog", {"code": "set a 1\nfrobnicate 1 2\nsetrate 5\nspawn dagger 0 0 0 0 0\nend"})
+    noop = worker.call(
+        "validate_mlog", {"code": "set a 1\nfrobnicate 1 2\nsetrate 5\nspawn dagger 0 0 0 0 0\nend"}
+    )
     assert noop["ok"]
     lines = [w["line"] for w in noop["warnings"]]
     assert 2 in lines and 4 in lines  # unknown + world-processor-only instruction
@@ -422,8 +455,12 @@ def test_write_read_processor_roundtrip(gz):
         {"type": "build", "block": "message", "x": 127, "y": 62},
     )
     gz.step(900, {"build_queue_empty": True})
-    code = 'set n 0\nloop:\nop add n n 1\nprint "n="\nprint n\nprintflush message1\njump loop lessThan n 5\nstop'
-    res = apply(gz, {"type": "write_processor", "x": 125, "y": 62, "code": code, "links": [{"x": 127, "y": 62}]})
+    code = (
+        'set n 0\nloop:\nop add n n 1\nprint "n="\nprint n\nprintflush message1\njump loop lessThan n 5\nstop'
+    )
+    res = apply(
+        gz, {"type": "write_processor", "x": 125, "y": 62, "code": code, "links": [{"x": 127, "y": 62}]}
+    )
     assert res[0]["ok"], res
     gz.step(120)
     rp = gz.call("read_processor", {"x": 125, "y": 62})
@@ -433,7 +470,7 @@ def test_write_read_processor_roundtrip(gz):
     msg = gz.call("inspect", {"x": 127, "y": 62})
     assert msg["building"]["cfg"] == "n=5"
     # invalid programs are rejected with line numbers and do not touch the processor
-    bad = apply(gz, {"type": "write_processor", "x": 125, "y": 62, "code": "set a 1\nprint \"oops"})
+    bad = apply(gz, {"type": "write_processor", "x": 125, "y": 62, "code": 'set a 1\nprint "oops'})
     assert bad[0]["code"] == "invalid_mlog" and bad[0]["errors"][0]["line"] == 2
     assert gz.call("read_processor", {"x": 125, "y": 62})["vars"]["n"] == "5"
     # re-install resets variables
@@ -452,7 +489,10 @@ def test_write_read_processor_roundtrip(gz):
     assert back[0]["changed"] == 1
     far = apply(gz, {"type": "link_processor", "x": 125, "y": 62, "add": [{"x": 129, "y": 55}]})
     assert far[0]["ok"] or far[0]["code"] == "invalid_link"
-    assert apply(gz, {"type": "write_processor", "x": 129, "y": 55, "code": "end"})[0]["code"] == "not_a_processor"
+    assert (
+        apply(gz, {"type": "write_processor", "x": 129, "y": 55, "code": "end"})[0]["code"]
+        == "not_a_processor"
+    )
 
 
 # ------------------------------------------------------------------------------------------------ observation
@@ -512,7 +552,11 @@ def test_scenario_rule_validation(worker):
     with pytest.raises(WorkerError) as e:
         worker.load("groundZero", "survival", {"winWave": "ten"})
     assert e.value.name in ("invalid_params", "invalid_rules")
-    r = worker.load("groundZero", "survival", {"winWave": 7, "waveSpacing": 900, "canGameOver": False, "loadout": {"copper": 321}})
+    r = worker.load(
+        "groundZero",
+        "survival",
+        {"winWave": 7, "waveSpacing": 900, "canGameOver": False, "loadout": {"copper": 321}},
+    )
     assert r["rules"]["win_wave"] == 7 and r["rules"]["wave_spacing"] == 900
     assert r["rules"]["can_game_over"] is False and r["rules"]["loadout"] == {"copper": 321}
 
@@ -561,17 +605,29 @@ def make_schematic(tiles, width, height):
         body += struct.pack(">H", len(b)) + b.encode()
     body += struct.pack(">i", len(tiles))
     for block, x, y, rot in tiles:
-        body += bytes([blocks.index(block)]) + struct.pack(">i", (x << 16) | (y & 0xFFFF)) + b"\x00" + bytes([rot])
+        body += (
+            bytes([blocks.index(block)])
+            + struct.pack(">i", (x << 16) | (y & 0xFFFF))
+            + b"\x00"
+            + bytes([rot])
+        )
     return base64.b64encode(b"msch" + bytes([1]) + zlib.compress(body)).decode()
 
 
 def test_build_schematic(gz):
-    data = make_schematic([("conveyor", 0, 0, 0), ("conveyor", 1, 0, 0), ("conveyor", 2, 0, 0), ("copper-wall", 1, 1, 0)], 3, 2)
+    data = make_schematic(
+        [("conveyor", 0, 0, 0), ("conveyor", 1, 0, 0), ("conveyor", 2, 0, 0), ("copper-wall", 1, 1, 0)], 3, 2
+    )
     res = apply(gz, {"type": "build_schematic", "data": data, "x": 120, "y": 62})
     assert res[0]["ok"] and res[0]["n"] == 4 and res[0]["size"] == [3, 2], res
     gz.step(300, {"build_queue_empty": True})
-    got = {(b["block"], b["x"], b["y"]) for b in gz.call("list_buildings", {"rect": {"x": 118, "y": 60, "w": 6, "h": 5}})["buildings"]}
-    assert len(got) == 4 and ("copper-wall", 120, 63) in got or ("copper-wall", 120, 62) in got or len(got) == 4
+    got = {
+        (b["block"], b["x"], b["y"])
+        for b in gz.call("list_buildings", {"rect": {"x": 118, "y": 60, "w": 6, "h": 5}})["buildings"]
+    }
+    assert (
+        len(got) == 4 and ("copper-wall", 120, 63) in got or ("copper-wall", 120, 62) in got or len(got) == 4
+    )
     # rotated by 1 quarter turn (counter-clockwise), and partially blocked by the core
     data2 = make_schematic([("conveyor", 0, 0, 0), ("conveyor", 1, 0, 0)], 2, 1)
     part = apply(gz, {"type": "build_schematic", "data": data2, "x": 129, "y": 55})
@@ -586,8 +642,13 @@ def test_build_schematic(gz):
 def test_rotate_and_no_antispam(gz):
     apply(gz, {"type": "build", "block": "conveyor", "x": 120, "y": 62, "rotation": 0})
     gz.step(100, {"build_queue_empty": True})
-    res = apply(gz, {"type": "rotate", "x": 120, "y": 62, "rotation": 2}, {"type": "rotate", "x": 120, "y": 62, "direction": "cw"},
-                {"type": "rotate", "x": 129, "y": 55}, {"type": "rotate", "x": 90, "y": 90})
+    res = apply(
+        gz,
+        {"type": "rotate", "x": 120, "y": 62, "rotation": 2},
+        {"type": "rotate", "x": 120, "y": 62, "direction": "cw"},
+        {"type": "rotate", "x": 129, "y": 55},
+        {"type": "rotate", "x": 90, "y": 90},
+    )
     assert res[0]["ok"] and res[0]["rotation"] == 2
     assert res[1]["ok"] and res[1]["rotation"] == 1
     assert res[2]["code"] == "not_rotatable" and res[3]["code"] == "no_building"
@@ -611,11 +672,17 @@ def test_command_units_with_command_ai(gz):
     gz.step(240)
     moved = gz.call("list_units", {"type": "dagger"})["units"]
     assert all(u["x"] < 124 for u in moved), moved
-    st = apply(gz, {"type": "set_stance", "units": ids, "stance": "holdfire"}, {"type": "set_stance", "units": ids, "stance": "holdfir"})
+    st = apply(
+        gz,
+        {"type": "set_stance", "units": ids, "stance": "holdfire"},
+        {"type": "set_stance", "units": ids, "stance": "holdfir"},
+    )
     assert st[0]["ok"] and st[1]["code"] == "unknown_stance" and "holdfire" in st[1]["did_you_mean"]
     full = gz.call("inspect", {"unit": ids[0]})
     assert "holdfire" in full["stances"]
-    assert apply(gz, {"type": "command_units", "units": ids, "command": "mine"})[0]["code"] == "invalid_command"
+    assert (
+        apply(gz, {"type": "command_units", "units": ids, "command": "mine"})[0]["code"] == "invalid_command"
+    )
 
 
 def test_team_plans_after_destruction(worker):
@@ -646,13 +713,24 @@ def test_restore_readopts_player_unit(worker):
 
 def _scripted_run(data_dir):
     with WorkerClient(data_dir) as w:
-        w.load("groundZero", "survival", {**RICH, "waveTimer": True, "initialWaveSpacing": 600, "waveSpacing": 900}, seed=7)
+        w.load(
+            "groundZero",
+            "survival",
+            {**RICH, "waveTimer": True, "initialWaveSpacing": 600, "waveSpacing": 900},
+            seed=7,
+        )
         w.call("add_player", {"slot": 0, "team": "sharded", "name": "det"})
         dx, dy = find_drill_spot(w)
         apply(
             w,
             {"type": "build", "block": "mechanical-drill", "x": dx, "y": dy},
-            {"type": "build_line", "block": "conveyor", "from": {"x": dx - 1, "y": dy}, "to": {"x": dx - 1, "y": 53}, "rotation": 1},
+            {
+                "type": "build_line",
+                "block": "conveyor",
+                "from": {"x": dx - 1, "y": dy},
+                "to": {"x": dx - 1, "y": 53},
+                "rotation": 1,
+            },
             {"type": "build", "block": "duo", "x": 133, "y": 58},
             {"type": "move_unit", "x": 120, "y": 62},
         )
@@ -696,10 +774,30 @@ def test_config_value_kinds(gz):
     assert [r["ok"] for r in res] == [True, True, True, True, True, True, False, False, False], res
     assert res[6]["code"] == "invalid_config" and "accepts" in res[6]
     assert res[8]["code"] == "unknown_unit" and "dagger" in res[8]["did_you_mean"]
-    cfg = {(b["x"], b["y"]): b.get("cfg") for b in gz.call("list_buildings", {"rect": {"x": 117, "y": 61, "w": 12, "h": 7}})["buildings"]}
+    cfg = {
+        (b["x"], b["y"]): b.get("cfg")
+        for b in gz.call("list_buildings", {"rect": {"x": 117, "y": 61, "w": 12, "h": 7}})["buildings"]
+    }
     assert cfg[(120, 62)] == "hello mindustry"
     assert cfg[(122, 62)] is True
     assert cfg[(118, 66)] == 0  # dagger is plan 0 of the ground factory
     assert cfg[(122, 64)] is None  # sorter cleared
     links = gz.call("inspect", {"x": 125, "y": 66})["links"]
     assert [127, 66] in links  # power nodes auto-link on placement; a single target never unlinks
+
+
+def test_deconstruct_refund_and_errors(gz):
+    apply(gz, {"type": "build", "block": "mechanical-drill", "x": 120, "y": 62})
+    gz.step(100)  # not on ore: rejected at validation, nothing queued
+    assert gz.call("digest", {"slot": 0})["me"]["queue_n"] == 0
+    apply(gz, {"type": "build", "block": "graphite-press", "x": 120, "y": 62})
+    gz.step(600, {"build_queue_empty": True})
+    cu = gz.call("digest", {"slot": 0})["items"]["copper"]
+    assert gz.call("list_buildings", {"block": "graphite-press", "detail": "count"})["total"] == 1
+    res = apply(gz, {"type": "deconstruct", "x": 121, "y": 63}, {"type": "deconstruct", "x": 100, "y": 100})
+    assert res[0]["ok"] and res[0]["n"] == 1  # any tile of the 2x2 block selects the building
+    assert res[1]["code"] == "invalid_deconstruct"
+    r = gz.step(600, {"build_queue_empty": True})
+    assert any(e["type"] == "deconstructed" for e in r["events"])
+    assert gz.call("list_buildings", {"block": "graphite-press", "detail": "count"})["total"] == 0
+    assert gz.call("digest", {"slot": 0})["items"]["copper"] > cu  # refund (deconstructRefundMultiplier 0.5)

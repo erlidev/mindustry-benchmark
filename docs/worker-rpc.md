@@ -75,8 +75,13 @@ Standard JSON-RPC errors plus application errors in the server range. Every erro
 | `restore_failed` | -32000 | The snapshot could not be loaded; the game is reset to empty |
 | `engine_fault` | -32000 | The engine threw during `step`. The worker marks itself faulted |
 | `engine_faulted` | -32000 | Game methods are refused after a fault; restart the worker |
+| `invalid_rules` | -32000 | `load` rules/`team_rules` do not match the v160.7 `Rules` schema (unknown key, unknown block/item name, bad type); the message carries `did_you_mean` suggestions |
+| `no_player` | -32000 | The slot has no player; call `add_player` first (players are dropped by `load` and `restore`) |
+| `no_core` / `spawn_failed` | -32000 | `add_player`: the team has no core / the core did not spawn a unit |
+| `out_of_bounds`, `no_building`, `no_unit`, `not_a_processor` | -32000 | Query errors (coordinates outside the map, nothing there) |
 
-Future modules add codes in the same style (`invalid_placement`, `out_of_range`, ...).
+Per-action codes (`invalid_placement`, `insufficient_resources`, `out_of_range`, ...) are not JSON-RPC errors: they appear in the `results` of
+`validate_actions`/`apply_actions` (see "Gameplay RPC").
 
 ## Methods
 
@@ -115,10 +120,19 @@ Starts a fresh game (like `ServerControl`'s `host`: `logic.reset()`, `world.load
 | `mode` | string | `survival` (default), `sandbox`, `attack`, `pvp` (`Gamemode`) |
 | `rules` | object | Overrides merged into the map's rules with `JsonIO.read(rules, json)`, i.e. any `Rules` field: `{"waveSpacing": 3600, "winWave": 10}` |
 | `seed` | int | Default 0. Seeds `Mathf.rand` before the map loads (boulder scatter uses it). Part B extends this to all generators |
+| `team_rules` | object | `{team: {TeamRule field: value}}`, e.g. `{"crux": {"buildAi": true, "rtsAi": true}}`; applied after the rules are installed. Unknown team or field is `invalid_rules` |
 
-Returns `{map, width, height, mode, seed, tick, load_ms, fog, rules: {...summary...}}`. The rules summary lists
+`rules` is validated against the `Rules` fields (`invalid_rules` with `did_you_mean` on a typo; `fog: true` is `fog_unsupported`).
+Friendly encodings are accepted: `loadout: {"copper": 300}` (or the engine's `[{item, amount}]`), `bannedBlocks`/`revealedBlocks`/`bannedUnits`
+as name lists (internal or English names, case-insensitive), `blockLimits: {block: max}`. `canGameOver`, `winWave`, `waveSpacing`,
+`initialWaveSpacing`, `waves`, `waveTimer`, `schematicsAllowed`, `infiniteResources`, `unitCap`, ... are plain `Rules` fields. For `attack` mode
+the wave team's `infiniteResources` is set explicitly after loading (the engine quirk in the spec: `Gamemode.attack` sets it on the *previous*
+`state.rules`). `load` drops all players and the message log.
+
+Returns `{map, width, height, mode, seed, tick, load_ms, fog, rules: {...summary...}, scenario}`. The rules summary lists
 `waves, wave_timer, wave_spacing, initial_wave_spacing, win_wave, wait_enemies, attack_mode, pvp, infinite_resources,
-can_game_over, fog, objectives, loadout`. Errors: `invalid_params`, `fog_unsupported`, `map_not_found`, `load_failed`.
+can_game_over, fog, objectives, schematics_allowed, unit_cap, build_cost_multiplier, ghost_blocks, banned_blocks (or whitelisted_blocks),
+default_team, wave_team, loadout`; `scenario` is `{spawn_points, teams: {name: {cores, buildings, infinite_resources?, build_ai?, rts_ai?, ...}}}`. Errors: `invalid_params`, `fog_unsupported`, `map_not_found`, `load_failed`.
 
 Note that built-in sector maps are objective-driven: `groundZero` has `wave_timer: false` and an empty loadout, and
 `frozenForest` holds its wave countdown while its tutorial objectives are pending (`wavetime` barely moves).
@@ -129,12 +143,45 @@ This is engine behaviour; scenarios override `rules` as needed.
 | --- | --- | --- |
 | `max_ticks` | int | Default 1; 0..10,000,000 |
 | `until` | object | Early-exit conditions, see below |
+| `team` | string | Team whose events/alerts are collected (default `rules.defaultTeam`) |
 
-Runs up to `max_ticks` frames and returns `{ticks, tick, reason, events: [{type, tick}]}`. `ticks` is how many frames ran
-(a condition that fires still counts its tick), `tick` is `state.tick` afterwards, `reason` is `max_ticks` or the name
-of the condition that fired. If the game is already over, returns immediately with `ticks: 0, reason: "game_over"`.
-Conditions currently implemented in `StepConditions` (part C extends this class with the spec's full list):
-`game_over` (always on), `wave_spawned: true`, `tick_at_least: N`. Unknown names are `invalid_params`.
+Runs up to `max_ticks` frames and returns `{ticks, tick, reason, events: [...], events_dropped?, kills?}`. `ticks` is how many frames ran
+(a condition that fires still counts its tick), `tick` is `state.tick` afterwards, `reason` is `max_ticks` or the name of the first condition
+that fired. If the game is already over, returns immediately with `ticks: 0, reason: "game_over"`. Player slots move toward their `move_unit`
+target before each tick (see "Gameplay RPC"). `kills` counts enemy units destroyed during the step.
+
+**Conditions** (`until`; coordinates are tiles; unknown names or bad values are `invalid_params`). `game_over` and `core_destroyed` always interrupt.
+
+| Condition | Value | Fires when |
+| --- | --- | --- |
+| `core_damaged` | true | a core of `team` lost health this tick |
+| `building_destroyed` | true | a building of `team` was destroyed |
+| `building_damaged` | `true` \| fraction \| `{min_hp_fraction}` | a building of `team` was hit (bullets) and is now below that hp fraction (`true` = any hit) |
+| `unit_lost` | true | a unit of `team` (including the player's) was destroyed |
+| `enemy_near` | `{x, y, radius}` | a unit of another team (not derelict) is within the radius |
+| `wave_spawned` | true | a wave spawned |
+| `wave_in` | seconds | the wave countdown crosses below this many seconds (not when already below at the start) |
+| `build_queue_empty` | true | every slot unit of `team` has an empty build queue (immediately when it already is) |
+| `item_at_least` | `{item, amount}` | the team's core holds at least that many (immediately when already true) |
+| `power_balance_below` | per-second value | some power graph of `team` has `(produced - needed) * 60` below it |
+| `objective_completed` | true | a `MapObjectives` objective completed (polled every tick) |
+| `team_message` | true | a new team chat message or ping was logged |
+| `tick_at_least` | tick | `state.tick` reached it |
+
+**Events** are aggregated per step and capped at 40 (`events_dropped` counts the rest). Every event has `type` and `tick`:
+
+| `type` | Extra fields |
+| --- | --- |
+| `building_destroyed` | `block, n, x, y` (first), `at` (up to 5 `[x,y]`), `last_tick` |
+| `building_damaged` | `block, x, y, hits, hp` (current fraction), `last_tick`; at most 10 buildings, worst first |
+| `core_damaged` | `x, y, lost, hp, last_tick` |
+| `core_destroyed`, `enemy_core_destroyed` | `x, y` (`team` for the enemy one) |
+| `unit_lost` | `unit, n, x, y, player?, last_tick` |
+| `wave_spawned` | `wave` (the new wave number), `enemies` |
+| `built`, `deconstructed` | `blocks: {name: count}` (constructions finished for `team`) |
+| `enemy_near` | `unit, id, x, y, dist, team` |
+| `wave_in`, `item_at_least`, `build_queue_empty`, `power_balance_below`, `objective_completed`, `team_message`, `tick_at_least` | the condition's data |
+| `game_over` | `winner` (team name; from `GameOverEvent`, because `state.won` is never set headless), `won` (whether `team` won) |
 
 ### `observe`
 No params. Minimal observation:
@@ -172,6 +219,130 @@ to playing, clears pending `Time.run` tasks, restores `time_internal`, `mode`, `
 
 ### `shutdown`
 Answers `"bye"`, then the worker disposes the application and exits 0. Closing stdin does the same.
+
+## Gameplay RPC (milestone 2A)
+
+The game API service owns sessions, turns, budgets and pending queues; the worker provides the primitives below. Results are compact
+(no nulls, short keys); the API reshapes them for agents. Tile coordinates everywhere; rotation `0=+x 1=+y 2=-x 3=-y`; multi-tile blocks are
+addressed by origin tile. Content names are accepted as internal names or English names, case-insensitive (`"Mechanical Drill"`,
+`mechanical-drill`); a miss returns `unknown_<kind>` with `did_you_mean`. Text authored by map makers/players is returned in
+`untrusted_text` fields, capped.
+
+### Players
+
+Each agent slot is a real server-side `Player` created the way `NetServer` admits a joiner: `Vars.net` is switched to "hosting" through the stub
+provider (no sockets) so `net.server()` is true and the `InputHandler` validation branches run; each slot gets an explicit team, a distinct uuid
+(`mdb-slot-NNNN`), and a no-op `LoopbackConnection`; the stock anti-spam action/chat filters are removed and entity snapshots are switched off.
+Handlers (`InputHandler.tileConfig`, `rotateBlock`, `commandUnits`, ...) are called directly with `ValidateException` caught (reported as
+`not_permitted`), never through `Call.*`. A dead player respawns from the nearest core after 60 ticks (stock `PlayerComp.update`), with a new unit id.
+Players are dropped by `load`/`restore`; after `restore`, `add_player` re-adopts the saved player unit (the save holds no `Player` entities).
+
+- `add_player {slot, team?, name?}` -> `{slot, team, name, uuid, unit, unit_id, x, y}`. Replaces an existing player in that slot. `team` defaults to `rules.defaultTeam`.
+- `players {}` -> `{players: [...]}`.
+
+A remote player's unit is positioned by what its client reports; the slot plays the client, so `move_unit` moves the unit toward its target by
+`unit.speed()` per tick (flying: directly; ground: with collisions) and snaps the unit's interpolator so no wall-clock interpolation is involved.
+
+### Actions: `validate_actions` and `apply_actions`
+
+Params `{slot, actions: [action, ...], opts?}` (at most 1000 actions per call). Both run the same code path per action: checks first, and the
+effect only for `apply_actions`. `validate_actions` has no world effect. Actions in a batch are checked in order, with a projected unit position
+(updated by `move_unit`), cumulative resource use and the footprint of plans queued earlier in the batch (`plan_overlap`).
+
+`opts`: `range`: `"warn"` (default: a build target beyond the unit's build range is accepted with an `out_of_range` warning, because plans wait in
+the queue until the unit is near) or `"strict"` (error `out_of_range`); `resources`: `"strict"` (default: the block's full cost must be in the core
+after earlier actions of the batch) or `"off"`; `assume: {x, y}`: tile the unit is assumed to be at when the batch starts (for validating against
+the position after pending `move_unit`s).
+
+Result: `{tick, ok, failed, results: [...]}`; each result is `{i, ok: true, status?: "applied", ...extras, warnings?: [{code, msg}]}` or
+`{i, ok: false, status?: "dropped", code, msg, ...extras}` (`status` only for `apply_actions`). A failing action never aborts the batch or the engine.
+
+| `type` | Params | Success extras | Error codes (besides the common ones) |
+| --- | --- | --- | --- |
+| `move_unit` | `x, y` (tiles, may be fractional) | `dist, eta_ticks` | `out_of_bounds` (`nearest`), `unit_dead` |
+| `build` | `block, x, y, rotation?=0, config?` | `n` | `banned`, `not_unlocked`, `not_buildable`, `invalid_placement` (`reason`), `insufficient_resources` (`need`, `missing`), `out_of_range` (strict), `cannot_build`, `unit_dead`, config errors |
+| `build_line` | `block, from, to, rotation?, config?, auto_bridge?=true` | `n, bridges?, skipped?[{x,y,code,reason}], skipped_n?` | as `build`; error only if no tile of the line can be built |
+| `build_schematic` | `data` (base64), `x, y` (centre), `rotation?` | `n, size, skipped?, skipped_n?` | `schematics_disabled`, `invalid_schematic`, as `build` |
+| `deconstruct` | `x, y, x2?, y2?` (rectangle) | `n` | `invalid_deconstruct`, `out_of_range` (strict) |
+| `cancel_plans` | none (all) or `x, y, x2?, y2?` | `n` | `unit_dead` |
+| `rotate` | `x, y`, `rotation` (0-3) or `direction` (`ccw`\|`cw`) | `rotation` | `no_building`, `not_yours`, `not_rotatable` |
+| `configure` | `x, y, value` | | `not_configurable`, `invalid_config` (`accepts`), `invalid_link`, `unknown_item/liquid/unit/command`, `no_building`, `not_yours` |
+| `command_units` | `units: [ids]`, `command?`, `target?`, `queue?` | `n, skipped?` | `no_commandable_units`, `invalid_command`, `unknown_command`, `invalid_target` |
+| `set_stance` | `units, stance, enable?=true` | `n, skipped?` | `no_commandable_units`, `invalid_stance`, `unknown_stance` |
+| `transfer_items` | `x, y`, `mode?="take"` (building to unit) or `"give"` (unit to building), `item, amount` (take) | `moved, item` | `out_of_range` (220 world units = 27.5 tiles), `unit_full`, `invalid_transfer` |
+| `team_chat` | `text` | | `text_too_long` (> 150 chars) |
+| `ping` | `x, y, text?` | | `text_too_long` |
+| `clear_team_plans` | none (all) or `x, y, x2?, y2?` | `n` | |
+| `write_processor` | `x, y, code, links?` | `statements, bytes, links` | `invalid_mlog` (`errors`, `warnings`), `not_a_processor`, `invalid_link`, `apply_failed`, `not_permitted` |
+| `link_processor` | `x, y, add?: [pts], remove?: [pts]` (`targets` = `add`) | `changed` | `invalid_link`, `not_a_processor` |
+
+Notes by action:
+
+- **Placement** is pre-checked with `Build.validPlaceIgnoreUnits` (the engine silently drops invalid plans, `NetServer.java:808-838`). The `reason` of
+  `invalid_placement` is one of `out_of_bounds, wrong_environment, enemy_core_radius, no_ore, cannot_place_on, same_floor, darkness (solid rock or outside
+  the playable area), deep_water, block_limit, derelict, already_built, not_yours, solid_floor, wall, occupied, needs_water, enemy_nearby, core_protection,
+  plan_overlap, blocked`. A unit standing on the tile is not an error (the engine waits until it leaves). `build` queues the plan with `unit.addBuild`;
+  construction takes game time and draws items gradually.
+- **`build_line`** expands with `Placement.normalizeLine` (axis-aligned line along the longer axis, rotation defaults to the line direction). Valid tiles are
+  queued, invalid ones are skipped and listed. For conveyors, `auto_bridge` re-implements the editor's bridging in simplified form: a run of
+  unbuildable tiles is crossed with two `bridge-conveyor`s (the first linked to the second with a relative `Point2` config) when the landing tile is within
+  the bridge range (4) along the same axis.
+- **`configure` values** by block (taken from the block's registered `config(...)` handlers, so every block works): item name or `null` (sorter,
+  inverted sorter, unloader, item source); liquid (liquid source); power node: a list of `{x,y}` targets replaces all links, a single `{x,y}` makes sure that
+  tile is linked (never unlinks; the engine toggles); bridge conveyor / phase conveyor / mass driver: a target `{x,y}` (validated: `ItemBridge.linkValid`, same axis,
+  range) or `null` to unlink (a built bridge does not auto-link); unit factory: plan index or unit type name; unit factory / reconstructor: a command name;
+  message: text; switch / door: boolean; illuminator: `"#rrggbb"` or an rgba integer. Processors: `invalid_config` (use `write_processor`). Power nodes
+  auto-link on placement.
+- **`command_units`**: `command` is one of `move, repair, rebuild, assist, mine, enterPayload, loadUnits, loadBlocks, unloadPayload, loopPayload`; `target` is
+  `{x,y}`, `{unit: id}` or `{build: {x,y}}`. Only units of the slot's team with a `CommandAI` controller respond (units on AI teams and the player's own unit
+  are skipped and listed in `skipped`). `set_stance`: `stop, holdfire, pursuetarget, patrol, ram, boost, holdposition, mineauto` or an item name.
+- **`transfer_items`** `take` calls `requestItem`, `give` calls `transferInventory` (deposits the unit's stack). The stock deposit rate limit uses wall-clock time and is reset per call.
+- **`team_chat`** is logged (`digest.messages`, `team_message` condition) and fires `PlayerChatEvent`; it does not go through `NetClient.sendChatMessage` (which
+  needs 500 ms of wall-clock connection age).
+- **Processors** (spec "Validation pipeline"): `LAssembler.read` equivalent with line numbers (>16 tokens, unterminated string, duplicate/undefined label), reject
+  > 1000 statements (`too_many_statements`), every statement that the engine would turn into `noop` is a warning with its line (`code: "noop"`), canonicalise with
+  `LAssembler.write`, compress with `LogicBlock.compress` (links included) and require <= 16,000 bytes (`too_large`), then install through
+  `InputHandler.tileConfig` (so interaction rights apply). Links default to the processor's current links; `links` replaces them (names `cell1`, `switch2`, ... are
+  generated). Installing resets the processor's variables. World processors (privileged) are `not_permitted`.
+
+### Mlog queries
+
+- `validate_mlog {code, canonical?=true}` -> `{ok, errors?: [{line, code, msg}], warnings?, statements, bytes, canonical}`. No world effect.
+- `read_processor {x, y}` -> `{block, x, y, team, counter, ipt, enabled, statements, unit?, vars: {name: value}, vars_truncated?, text?, links?, code}`
+  (non-constant variables, print buffer, canonical code).
+
+### Observation queries
+
+All take optional `team` (`"enemy"` = wave team, or a team name) or `slot` (use the slot's team); default is `rules.defaultTeam`.
+
+- `digest {slot?, waves?=3, messages_since?}` -> `{tick, wave, enemies, game_over?, winner?, won?, wave_in?, waiting_for_enemies?, win_wave?, next_waves: [{wave, units: {type: n}}],
+  cores: [{x, y, block, hp, health}], items: {item: n}, item_cap, power?: [{x, y, n, prod, need, stored, cap, bal}] (per second), units: {type: n}, unit_cap,
+  me?: {x, y, hp, id, carry?, moving_to?, queue_n, queue?: [{block, x, y, progress, stuck?}] (first 10) | dead}, objectives?: [{type, untrusted_text}],
+  messages?: [{tick, from, slot, kind?, x?, y?, untrusted_text}]}`. Item rates per minute are the API's job (difference successive digests).
+  Typically ~1.5 KB of JSON.
+- `map_info {}` -> `{width, height, mode, id, untrusted_text: {name, description?, author?}, spawns: [{x,y}], cores: [{team,x,y,block}], playable_area?: {x,y,w,h}, default_team, wave_team, waves, win_wave?, attack_mode?}`.
+  `playable_area` (from `limitMapArea`) matters: tiles near/outside it are `darkness` placement errors.
+- `observe_region {x, y, w, h, layers?}` (`w,h` <= 64) -> `{x, y, w, h, floor?, ore?, block?, team?, enc?, note}`. Each layer is `{legend: {char: name}, rows: [string]}`; rows run from
+  the top (highest y) down, columns from x. `.` is the empty/default entry (for `floor`, the region's most common floor). `block`: every tile of a building's footprint
+  carries its char, static walls are `#`, replaceable props read as empty. `ore`: ore overlays (wall ores as `<item>-wall`). `team`: owner of building tiles. A layer is
+  run-length encoded (`enc.<layer> = "rle"`: char + count, count omitted for 1, e.g. `.14a2`) when that is much shorter.
+- `find_ores {item?, near?: {x,y}, radius?, limit?=12, include_floor?}` -> `{clusters: [{item, n, free?, x, y, bbox: [x0,y0,x1,y1], dist?, wall?}], total, sorted_by}`; 8-connected clusters of ore
+  overlay tiles (`Tile.drop()`/`wallDrop()`); `x,y` is the member tile nearest the centroid (or `near`), `free` is the count of tiles without a building (omitted when all free). Floor drops (sand, scrap)
+  only with `include_floor` or when asked by item.
+- `list_buildings {team?, block?, rect?: {x,y,w,h}, near?: {x,y}, radius?=10, status?, detail?="brief"|"full"|"count", limit?=50 (max 500), cursor?}` -> `{team, total, buildings: [...], next?}`;
+  brief: `{block, x, y, rot?, hp, cfg?, items? (total)}`; full adds `health, max_health, status, items, liquids, power: {satisfaction, graph, links}, size, statements`; `count`: `{by_block}`.
+  Built from `team.data().buildings` (so walls and sleeping blocks are included); privileged world processors are hidden; under-construction blocks show `building, progress`.
+  Sorted by position (by distance with `near`).
+- `list_units {team? ("all"), type?, rect?, near?, radius?, ids?, detail?, limit?, cursor?}` -> `{team, total, units: [{id, type, x, y, hp, team?, ctrl, cmd?, carry?, shield?, air?}], next?}`; `ctrl` is `player|command|logic|ai`;
+  full adds `health, stances, target, plans, payload, status, rotation`; `count`: `{by_type}`.
+- `inspect {x, y}` or `{unit: id}` -> tile facts (`floor, overlay, drop, wall_drop, deep, solid, ...`), and for a building `building` (as `list_buildings` full), `sense` (non-zero `LAccess` values:
+  `totalItems, itemCapacity, ammo, efficiency, progress, powerNetStored, ...`), `drill`, `construct`, `links`, `processor`, `storage_capacity` where relevant.
+- `power_graphs {team?, detail?}` -> `{graphs: [{id, x, y, n, produced, needed, balance, satisfaction, stored, capacity, producers: {block: n}, consumers, batteries?, members? (full)}]}` (per second).
+- `wave_info {n?=3}` -> `{current_wave, waves_enabled, timer, countdown?, win_wave?, spawn_points, waves: [{wave, in?, enemies, groups: [{unit, n, shield?, air?, boss?, spawn?}]}]}`; computed with `SpawnGroup.getSpawned/getShield`.
+- `team_plans {team?, limit?, cursor?}` -> `{total, plans: [{block, x, y, rot?}], next?}`: the team's ghost rebuild plans (`TeamData.plans`, filled when `rules.ghostBlocks` and a block is destroyed); clear with the `clear_team_plans` action.
+- `minimap {scale?=1 (1-4), units?=true}` -> `{width, height, scale, png (base64), note}`: `MapIO.generatePreview` (1 pixel per tile, north up, buildings in team colours) with units drawn on top (player units white).
+
+Measured (groundZero, this machine): stepping 87k ticks/s idle, 105k with a player, 25k with 60 extra daggers; `digest` 0.7 ms, 64x50 region 2.7 ms, minimap 19 ms.
 
 ## Adding a method
 

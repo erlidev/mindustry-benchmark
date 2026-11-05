@@ -1,5 +1,40 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 2A: gameplay RPC in the worker
+
+**Done** (reference: `docs/worker-rpc.md`, "Gameplay RPC"; tests: `tests/test_worker_gameplay.py`, 35 tests, ~8 s, one JVM at a time with `-Xmx512m`).
+Stub-host players (`net.server()` true, loopback connections, distinct uuids, anti-spam removed), `validate_actions`/`apply_actions` with 16 action
+types, mlog validation pipeline, step events and 13 `until` conditions, scenario rules validation, name resolution with `did_you_mean`, and the
+observation queries (`digest`, `map_info`, `observe_region`, `find_ores`, `list_buildings`, `list_units`, `inspect`, `power_graphs`, `wave_info`,
+`team_plans`, `minimap`). A scripted play-through (move, drill, conveyors, turret, 1,800 ticks with waves) gives identical state hashes in two fresh JVMs.
+
+**Findings and deviations from the spec**
+
+- **A remote player's unit does not move by velocity on the server.** `SyncComp.update` interpolates it toward the last position its client reported
+  (wall-clock based, `Interpolator`), and `NetServer.clientSnapshot` is what writes that position. The slot therefore plays the client: `move_unit` moves
+  the unit by `unit.speed()` per tick and calls `snapInterpolation()`. Without this the unit never leaves the core.
+- **`build` out of range is a warning by default**, not an error: plans queued out of range wait until the unit is near, which is how the game behaves and
+  what an agent expects after `move_unit` in the same turn. `opts.range = "strict"` gives the `out_of_range` error; `opts.assume` projects the unit position.
+- **groundZero's playable area is small** (`limitMapArea`: x 90..159, y 20..79) and much of it is rock. Placement outside it fails as `darkness`
+  (`Build.validPlaceIgnoreUnits` consults `world.getDarkness`); `map_info.playable_area` reports it. Nothing in the area is farther than the 27.5-tile build range from the core.
+- `BuildDamageEvent` fires for bullet damage only ("may not be called for all damage events"), so `building_damaged` ignores fire/status damage;
+  `core_damaged` polls core health every tick and sees everything.
+- The engine's `LParser` reports no line numbers and parses to a hard 1,000-statement cut-off. `mindustry.logic.MdbLogicProbe` (in the worker jar, in the engine's
+  package to reach the package-private parser) records the source line of every statement and error position, and detects statements after the cut-off.
+- Power node integer config toggles a link; a single-target `configure` is made idempotent ("make sure linked"), a list replaces all links.
+- Conveyor auto-bridging is a simplified re-implementation (one bridge hop per blocked run, same axis, range 4); the editor's DP also handles junction avoidance.
+- `team_chat` does not go through `NetClient.sendChatMessage` (it needs 500 ms of wall-clock connection age); it is logged and fires `PlayerChatEvent`.
+- Daggers ignore conveyors and walls (`underBullets`/wall priority) and go for turrets and the core; the building_destroyed test uses a duo with `blockHealthMultiplier` set through `team_rules`.
+- No Java unit tests: JUnit is not in the offline Gradle cache; the Python integration tests cover the worker end to end.
+
+**Measured** (groundZero): 87k ticks/s idle, 105k with a player present, 25k with 60 extra daggers; `digest` 0.7 ms (about 1.5 KB JSON), 64x50 region 2.7 ms, minimap 19 ms; RSS 193 MB.
+
+**Open**
+
+- The API must re-run `add_player` after `load`/`restore` (players are dropped; a restored player unit is re-adopted by the next `add_player` of that team).
+- `research_affordable` (campaign), `team_message` from world processors, PvP/multi-team slot semantics beyond distinct uuids and explicit teams are untested.
+- Resource checks for `build` look only at the core now plus earlier actions of the same batch, not at plans already in the unit's queue.
+
 ## 2026-11-05 - milestone 1A: toolchain, engine build, worker skeleton
 
 **Done.** Local Temurin JDK 17.0.21 (`.tools/jdk-17`, sha256 verified); pinned Mindustry clone (commit and archash

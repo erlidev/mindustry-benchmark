@@ -258,10 +258,13 @@ class WorkerClient:
         mode: str = "survival",
         rules: dict[str, Any] | None = None,
         seed: int = 0,
+        team_rules: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {"map": map, "mode": mode, "seed": seed}
         if rules:
             params["rules"] = rules
+        if team_rules:
+            params["team_rules"] = team_rules
         return self.call("load", params)
 
     def step(
