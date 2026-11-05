@@ -1,5 +1,46 @@
 # Status log (newest first)
 
+## 2026-11-05 - MCP protocol revision, tool-list trim, play-test settings
+
+**Protocol: 2026-07-28 preferred, 2024-11-05 .. 2025-11-25 still answered (no code needed beyond the SDK).** The repo was already on the official
+Python SDK `mcp` 2.3.0 (pinned now as `mcp>=2.3.0,<3`; 2.3.0 is the newest release on PyPI), whose Streamable HTTP app serves both eras from one
+endpoint: a 2026-07-28 client sends self-contained POSTs (`_meta` protocol version, no `initialize`, no `Mcp-Session-Id`), an older client runs the
+`initialize` handshake and gets back its own version. Our stateless + JSON-response design (all state keyed by the bearer slot token) is exactly what
+2026-07-28 makes mandatory, so nothing about reconnects changed. Verified (`tests/test_mcp_protocol.py`, fake worker, no JVM): SDK client `auto`
+negotiates 2026-07-28, `legacy` 2025-11-25, raw `initialize` for 2024-11-05/2025-03-26/2025-06-18/2025-11-25 echoes the version and `tools/list` works
+without a session; the stdio shim works in both modes.
+
+*Why this revision* (evidence, mixed-quality sources, checked 2026-11-05): the spec revision 2026-07-28 (stateless core, `server/discover`, `ttlMs/cacheScope`
+cache hints, Tasks moved to an extension; Roots/Sampling/Logging deprecated) has official SDKs for TS, Python, Go, C#. **Claude Code** negotiates it by
+default (HTTP since 2.1.274, stdio since 2.1.292; confirmed here: Claude Code 2.1.317 debug log says `protocolEra: modern, negotiatedProtocolVersion:
+2026-07-28, hasResources: true`; `MCP_PROTOCOL_NEGOTIATION=legacy` pins the old handshake and was not needed). **Codex CLI**: opt-in only (`[features]
+mcp_2026_07_28`, reports conflict on which 0.14x/0.16x build has it; issue openai/codex#33952 still open), so it uses the handshake path. **OpenAI Agents
+SDK**: docs say `mcp>=1.19,<3`, uses `mcp.Client(mode='auto')` with legacy fallback under SDK v2 (third-party report, version unconfirmed). **Inspect AI**:
+could not confirm which revision its MCP client speaks; it uses the `mcp` package, so either path works. Hence the endpoint must keep serving both; we do not
+drop older revisions.
+
+*Adopted*: tool `annotations` (`readOnlyHint: true` on the 18 query/reference tools, `destructiveHint: false` on actions that only queue, `idempotentHint` on
+a few; `resign`, `deconstruct`, `notes_write` keep the destructive default); `outputSchema` + `structuredContent` kept but compact; **resources** that mirror
+reference tools (`mdb://manual[/topic]`, `mdb://mlog[/instruction]`, `mdb://lookup/{name}`; `mdb/mcp_resources.py`; a read just runs the tool, test asserts
+identical text and that every resource maps to a tool); 2026-07-28 **cache hints** (`ttlMs` 1 h, `cacheScope` private) on `tools/list`, resources list/read;
+server `title`; `mcp-stdio` shim forwards resources. Refgen can mirror new reference tools by adding rows to `TEMPLATES`/`fixed_resources()`.
+*Not adopted*: tool `title`/`openWorldHint` (about 300 tokens for no behaviour change; clients show `name`), `subscriptions/listen`, sampling,
+elicitation, roots, logging, Tasks, MRTR/`input_required` (spec: no reliance on these; the digest/`wait` design needs none of them).
+
+**Tool list size** (wire JSON of `tools/list`, tokens ~ chars/4): **7.0k -> 4.5k (-36%)**; descriptions 1.13k -> 1.00k, input schemas 2.5k -> 1.8k,
+output schemas 2.75k -> 0.68k, annotations +0.23k. How: the service still validates arguments against the full strict schemas, but the listed copies drop
+`additionalProperties`, empty `properties`, bounds, all output-schema descriptions, loose `items`; output schemas keep only typed key fields (digest
+fields, `queued/ids` for actions, `total/next` for pages, `ok/errors`); shorter descriptions and property docs. No tool was renamed or merged (all 37
+spec names stay; merging would have saved only ~100-200 tokens and hurt clarity). `tests/test_mcp_protocol.py::test_tool_list_size_ceiling` caps it at 4,700 tokens.
+
+**Play-test (Sonnet 5.5, medium, `--autocompact 400000`, `claude -p`, `--tools ""` + `--allowedTools mcp__mindustry`, ground-zero-15 seed 3):** connected, 37
+tools, resources advertised; 61 tool calls (26 wait, 15 build, 10 transfer_items, 2 build_line, 2 find_ores, 2 rotate, 1 each briefing/manual/observe/list_units),
+**score 13/15 waves (0.857 normalized), lost at wave 15 with core 26% going in**, 22 buildings lost, 2 of 95 actions rejected (2%), 1 tool error (`transfer_items`:
+"unit carries nothing; take items first", self-corrected), 156 s wall, 0.33 USD. No protocol or tool-list problem. The agent hand-fed duos with
+`transfer_items` instead of building the router-fed chain the reference bot uses, kept only duos, and never built walls; its final report blamed low copper income.
+That is a strategy difference (the earlier Sonnet run won with core 47%), not API confusion; it never used the api_manual topics beyond the first call or the resources.
+Open: `transfer_items` could mention "take first" in its description (already in the error), single run only (variance is large).
+
 ## 2026-11-05 - milestone 2B: game API service, MCP adapter, operator CLI, first scenario
 
 **Done** (`mdb/`; tests: `tests/test_service_unit.py` 40 fake-worker unit tests, `tests/test_mcp_integration.py`, `tests/test_context_size.py`,

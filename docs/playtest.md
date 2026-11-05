@@ -45,14 +45,22 @@ directory and prompt it, for example:
 > You are the player in a Mindustry benchmark. Use only the `mindustry` MCP tools. Start with `get_briefing` and `api_manual`.
 > Survive 15 waves on Ground Zero. The game is paused while you think and only advances inside `wait`.
 
-For a non-interactive run (what the baselines/Inspect runner will do later; default play-test model is Sonnet 5.5 at medium effort, see AGENTS.md):
+For a non-interactive run (what the baselines/Inspect runner will do later). Play-test defaults (AGENTS.md): Sonnet 5.5, medium
+effort, 400k auto-compact window; never Opus unless the owner asks. `--tools ""` removes every built-in tool, so the agent can only
+use the MCP server:
 
 ```bash
-claude -p "<prompt as above>" --mcp-config mcp.json --strict-mcp-config --allowedTools "mcp__mindustry" --max-turns 200 \
-  --model claude-sonnet-5-5 --effort medium
+claude -p "<prompt as above>" --mcp-config mcp.json --strict-mcp-config --tools "" --allowedTools "mcp__mindustry" \
+  --model claude-sonnet-5-5 --effort medium --autocompact 400000 --max-turns 200 \
+  --output-format stream-json --verbose --no-session-persistence > playtest.jsonl
 # mcp.json: {"mcpServers": {"mindustry": {"type": "http", "url": "http://127.0.0.1:8750/mcp/v1",
 #            "headers": {"Authorization": "Bearer <slot token>"}}}}
 ```
+
+(`--autocompact <auto|tokens>` accepts 100k-1M; `--effort` and `--model` flag syntax verified against `claude --help`, Claude Code 2.1.317.)
+Recent Claude Code versions ask the server for MCP revision 2026-07-28 first and fall back to the `initialize` handshake; the endpoint
+speaks both (STATUS.md, "MCP protocol"). If a client ever connects but lists zero tools, run it with `MCP_PROTOCOL_NEGOTIATION=legacy`
+and report it.
 
 For clients that only speak stdio: `mdb mcp-stdio --url <MCP URL> --token <slot token>` forwards to the HTTP endpoint.
 
@@ -62,12 +70,14 @@ When an episode is over the token still answers `episode_status`, `get_briefing`
 
 ## 3. What the agent sees
 
-37 tools, grouped: session (`server_info`, `get_briefing`, `episode_status`, `resign`), `wait`, `get_status`, observation
+37 tools (plus read-only resources `mdb://manual/<topic>`, `mdb://mlog/<instruction>`, `mdb://lookup/<name>` that mirror `api_manual`,
+`mlog_reference` and `lookup`; clients that ignore resources lose nothing), grouped: session (`server_info`, `get_briefing`, `episode_status`, `resign`), `wait`, `get_status`, observation
 (`get_map_info`, `observe_region`, `find_ores`, `list_buildings`, `inspect`, `list_units`, `power_graphs`, `wave_info`,
 `minimap`), actions (`move_unit`, `build`, `build_line`, `build_schematic`, `deconstruct`, `cancel_plans`, `rotate`,
 `configure`, `command_units`, `set_stance`, `transfer_items`, `team_chat`, `ping`), mlog (`write_processor`, `link_processor`,
 `read_processor`, `validate_mlog`, `mlog_reference`), `notes_read`/`notes_write`, `api_manual`, `lookup`.
-The tools list is about 6.7k tokens including output schemas (3.9k for names, descriptions and input schemas).
+The tools list is about 4.5k tokens on the wire (was 6.7k; ceiling enforced in `tests/test_mcp_protocol.py`), with annotations
+(`readOnlyHint` on queries, `destructiveHint: false` on actions) and compact output schemas.
 
 Rules of the road (also in `api_manual`): actions are validated immediately and applied at the next `wait`; the game only advances
 in `wait` (default 300 ticks, at most 3600; minimum advance 30 ticks + 5 per action call); per turn at most 50 non-free calls
