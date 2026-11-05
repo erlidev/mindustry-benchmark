@@ -1,0 +1,36 @@
+plugins {
+    id 'java'
+}
+
+// The engine fat jar is produced by engine/scripts/build-engine.sh; the worker compiles against it.
+def engineJar = file("../engine/dist/mindustry-server.jar")
+
+repositories {
+    mavenCentral()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs += ['-Xlint:all,-serial,-processing']
+}
+
+dependencies {
+    compileOnly files(engineJar)
+}
+
+jar {
+    archiveFileName = 'mdb-worker.jar'
+    manifest {
+        attributes 'Main-Class': 'mdb.worker.Main'
+    }
+}
+
+tasks.register('checkEngineJar') {
+    doFirst {
+        if (!engineJar.exists()) {
+            throw new GradleException("Missing ${engineJar}; run engine/scripts/build-engine.sh first")
+        }
+    }
+}
+tasks.named('compileJava') { dependsOn 'checkEngineJar' }

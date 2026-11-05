@@ -16,7 +16,7 @@ python3 engine/patches/apply.py --list   # patch list + sha256 digest of the set
 python3 engine/patches/apply.py --check  # same as apply, prints "check ok"
 ```
 
-`build-engine.sh` runs it automatically and records the patchset digest in `engine/dist/engine-info.properties`.
+`build-engine.sh` runs it automatically and records the patchset digest in `engine/dist/assets/engine-info.properties`.
 
 ## Authoring a new patch
 

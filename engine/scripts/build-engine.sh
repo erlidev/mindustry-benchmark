@@ -2,8 +2,8 @@
 # Apply patches and build the Mindustry v160.7 server jar plus the headless assets the worker needs.
 # Outputs (gitignored) in engine/dist/:
 #   mindustry-server.jar     fat jar: core + arc + headless backend + maps/baseparts/etc.
-#   assets/                  files the server jar excludes: bundles/*.properties, sprites/block_colors.png
-#   engine-info.properties   version stamp read by the worker (`info` RPC)
+#   assets/                  files the server jar excludes: bundles/*.properties, sprites/block_colors.png,
+#                            engine-info.properties (version stamp read by the worker's `info` RPC)
 # Env: MDB_LOCAL_ARC=1 builds Arc from third_party/arc instead of resolving it from jitpack/Gradle cache.
 #      MDB_OFFLINE=1 passes --offline to Gradle (works after the first successful build).
 set -euo pipefail
@@ -41,7 +41,7 @@ mkdir -p "$DIST/assets/bundles" "$DIST/assets/sprites"
 cp server/build/libs/server-release.jar "$DIST/mindustry-server.jar"
 cp core/assets/bundles/bundle.properties core/assets/bundles/global.properties "$DIST/assets/bundles/"
 cp core/assets/sprites/block_colors.png "$DIST/assets/sprites/"
-cat > "$DIST/engine-info.properties" <<PROPS
+cat > "$DIST/assets/engine-info.properties" <<PROPS
 engine_version=160.7
 engine_commit=$(git rev-parse HEAD | cut -c1-40)
 pinned_commit=$COMMIT
@@ -52,4 +52,4 @@ patchset_sha256=$PATCHSET
 jar_sha256=$(sha256sum "$DIST/mindustry-server.jar" | cut -d' ' -f1)
 PROPS
 echo "Engine built: $DIST/mindustry-server.jar"
-cat "$DIST/engine-info.properties"
+cat "$DIST/assets/engine-info.properties"
