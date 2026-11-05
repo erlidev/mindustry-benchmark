@@ -49,6 +49,12 @@ The MCP surface must be easy for agents to use, easy to understand, and light on
 - Status digests report changes and alerts since the last turn rather than repeating unchanged state.
 - Measure: keep a token-size check in tests for typical results (e.g. digest well under ~1k tokens).
 
+## Host limits
+
+The dev machine has ~6 GB free RAM and agents may run concurrently. Cap worker heaps (`-Xmx512m`), run at
+most 2 worker JVMs at once in tests, limit Gradle (`org.gradle.jvmargs=-Xmx1g`, `--max-workers=2`, stop
+daemons when done), and never leave JVMs or daemons running.
+
 ## Conventions
 
 - **Python**: managed with `uv` (root `pyproject.toml`), Python ≥ 3.11, type hints, `ruff` for lint/format,
