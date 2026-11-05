@@ -1,0 +1,11 @@
+.tools/
+third_party/
+build/
+.gradle/
+runs/
+*.msav
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+worker/build/
