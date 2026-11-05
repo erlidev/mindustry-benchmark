@@ -1,0 +1,100 @@
+# Play-testing an episode with Claude Code
+
+This is how the owner plays (or lets an agent play) a Mindustry benchmark episode over MCP. Everything runs on one machine;
+each episode is one worker JVM (about 200 MB resident, `-Xmx512m`). Two episodes at a time is the default cap.
+
+## 1. Start the service and create an episode
+
+```bash
+cd mindustry-benchmark
+uv sync                                   # first time only
+engine/scripts/bootstrap.sh               # first time only: JDK, engine, worker jar
+
+# terminal 1: the service (agent MCP endpoint :8750, operator API :8751)
+uv run mdb serve
+
+# terminal 2: create an episode; prints the slot token, MCP URL and a ready-to-paste Claude Code command
+uv run mdb episode create --scenario survival/ground-zero-15 --seed 3
+```
+
+One-liner for a single episode (service and episode in one process, Ctrl-C ends both):
+
+```bash
+uv run mdb serve --episode survival/ground-zero-15 --seed 3
+```
+
+`mdb episode create` prints, for example:
+
+```
+slot 0 (sharded, commander)
+  MCP URL     http://127.0.0.1:8750/mcp/v1
+  slot token  s2lmtf6Av9CF5ohdICEAnphvuQupIMjm
+  Claude Code:
+    claude mcp add --transport http mindustry http://127.0.0.1:8750/mcp/v1 --header "Authorization: Bearer s2lmtf6Av9C..."
+  stdio shim:  mdb mcp-stdio --url http://127.0.0.1:8750/mcp/v1 --token s2lmtf6Av9C...
+```
+
+The slot token is the only credential an agent gets. The operator API (`/operator/v1`, other port) needs the operator token,
+printed as a file path by `mdb serve` (`runs/.operator_token`, or set `MDB_OPERATOR_TOKEN`). Never give it to an agent.
+
+## 2. Connect Claude Code
+
+Paste the printed `claude mcp add ...` command (use `-s project` or `-s user` to choose the scope), then start `claude` in any
+directory and prompt it, for example:
+
+> You are the player in a Mindustry benchmark. Use only the `mindustry` MCP tools. Start with `get_briefing` and `api_manual`.
+> Survive 15 waves on Ground Zero. The game is paused while you think and only advances inside `wait`.
+
+For a non-interactive run (what the baselines/Inspect runner will do later; default play-test model is Sonnet 5.5 at medium effort, see AGENTS.md):
+
+```bash
+claude -p "<prompt as above>" --mcp-config mcp.json --strict-mcp-config --allowedTools "mcp__mindustry" --max-turns 200 \
+  --model claude-sonnet-5-5 --effort medium
+# mcp.json: {"mcpServers": {"mindustry": {"type": "http", "url": "http://127.0.0.1:8750/mcp/v1",
+#            "headers": {"Authorization": "Bearer <slot token>"}}}}
+```
+
+For clients that only speak stdio: `mdb mcp-stdio --url <MCP URL> --token <slot token>` forwards to the HTTP endpoint.
+
+A dropped connection can reconnect with the same token and resume (the endpoint is stateless; all state is keyed by the token).
+When an episode is over the token still answers `episode_status`, `get_briefing` and `notes_read`; every other tool returns
+`episode_finished`.
+
+## 3. What the agent sees
+
+37 tools, grouped: session (`server_info`, `get_briefing`, `episode_status`, `resign`), `wait`, `get_status`, observation
+(`get_map_info`, `observe_region`, `find_ores`, `list_buildings`, `inspect`, `list_units`, `power_graphs`, `wave_info`,
+`minimap`), actions (`move_unit`, `build`, `build_line`, `build_schematic`, `deconstruct`, `cancel_plans`, `rotate`,
+`configure`, `command_units`, `set_stance`, `transfer_items`, `team_chat`, `ping`), mlog (`write_processor`, `link_processor`,
+`read_processor`, `validate_mlog`, `mlog_reference`), `notes_read`/`notes_write`, `api_manual`, `lookup`.
+The tools list is about 6.7k tokens including output schemas (3.9k for names, descriptions and input schemas).
+
+Rules of the road (also in `api_manual`): actions are validated immediately and applied at the next `wait`; the game only advances
+in `wait` (default 300 ticks, at most 3600; minimum advance 30 ticks + 5 per action call); per turn at most 50 non-free calls
+and 64 actions per call; the episode ends at 400 turns, 108,000 ticks or 4,000 tool calls, on core loss, or on a win.
+
+## 4. Watching and results
+
+- `uv run mdb episode list` shows phase, tick, wave and score. `mdb episode status <id>` prints the full record including tokens.
+- `runs/<episode>/transcript.jsonl` is every tool call with its result and the wall-clock and tick (tail it while the agent plays).
+  `actions.jsonl` is the replay log (applied actions per turn), `episode.json` the versions, seed, scenario and budgets,
+  `metrics.json` the score and efficiency metrics, `final.msav` the final snapshot, `keyframes/` a snapshot every 10 turns.
+- `uv run mdb episode abort <id>` ends an episode early (it is scored as it stands); `uv run mdb episode export <id>` downloads
+  the run directory (without the worker's data dir) as a zip.
+- Live spectating with the official client is not built yet (mirror worker is a later milestone).
+
+## 5. Baselines
+
+```bash
+uv run mdb baseline idle --seeds 0,1,2        # only calls wait
+uv run mdb baseline reference --seeds 0,1,2   # scripted bot through the same MCP tools
+```
+
+Both run an in-process service, play through the real MCP endpoint, and print the waves survived per seed.
+
+## Troubleshooting
+
+- `capacity`: two episodes are already running (`--max-episodes` on `mdb serve`); abort one.
+- `briefing_required`: call `get_briefing` first (the game stays paused at tick 0 until then, or until the 300 s join timeout).
+- HTTP 401 from the MCP URL: wrong or missing `Authorization: Bearer <slot token>`; tokens die with the service process.
+- Worker will not start: `engine/scripts/bootstrap.sh`, then `uv run pytest tests/test_worker_smoke.py`.

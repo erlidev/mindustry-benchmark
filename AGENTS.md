@@ -99,6 +99,13 @@ uv run pytest                               # Python tests (worker smoke tests s
 uv run ruff check . && uv run ruff format . # lint / format
 uv run engine/scripts/measure_worker.py [map]   # boot / load / ticks-per-sec / RSS / snapshot numbers
 uv run engine/scripts/determinism_check.py all --runs 10   # determinism gate (fresh JVMs, snapshots, reload); `pytest -m slow tests/test_determinism.py`
+uv run mdb serve                            # game API service: agent MCP endpoint :8750/mcp/v1 + operator API :8751
+uv run mdb serve --episode survival/ground-zero-15 --seed 3   # service + one episode, prints token and `claude mcp add` command
+uv run mdb episode create --scenario survival/ground-zero-15 --seed 3   # on a running service: slot token, MCP URL, claude command
+uv run mdb episode list | status <id> | abort <id> | export <id>
+uv run mdb baseline idle|reference --seeds 0,1,2   # scripted bots through the real MCP endpoint (docs/playtest.md)
+uv run pytest tests/test_service_unit.py tests/test_mcp_integration.py tests/test_context_size.py tests/test_baselines.py   # service tests
 ```
 
 Worker protocol, process model and error codes: `docs/worker-rpc.md`. Python client: `mdb/worker_client.py`.
+How to play-test an episode from Claude Code: `docs/playtest.md`. Run logs: `runs/<episode>/` (transcript, actions, metrics, snapshots).

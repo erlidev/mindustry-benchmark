@@ -125,7 +125,9 @@ class FakeWorker:
         for i, a in enumerate(p["actions"]):
             bad = "bad" if not apply else "stale"
             if a.get("block") == "noore" and not apply:
-                out.append({"i": i, "ok": False, "code": "invalid_placement", "msg": "needs ore", "reason": "no_ore"})
+                out.append(
+                    {"i": i, "ok": False, "code": "invalid_placement", "msg": "needs ore", "reason": "no_ore"}
+                )
             elif a.get("block") == bad:
                 out.append(
                     {
@@ -144,7 +146,12 @@ class FakeWorker:
         return {"tick": self.tick, "ok": n_ok, "failed": len(out) - n_ok, "results": out}
 
     def rpc_find_ores(self, p: dict[str, Any]) -> dict[str, Any]:
-        return {"clusters": [{"item": "copper", "n": 80, "x": 129, "y": 49, "bbox": [123, 44, 138, 53], "dist": 6}], "total": 1}
+        return {
+            "clusters": [
+                {"item": "copper", "n": 80, "x": 129, "y": 49, "bbox": [123, 44, 138, 53], "dist": 6}
+            ],
+            "total": 1,
+        }
 
     def rpc_validate_actions(self, p: dict[str, Any]) -> dict[str, Any]:
         return self._results(p, apply=False)

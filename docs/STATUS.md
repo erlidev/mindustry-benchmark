@@ -1,5 +1,75 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 2B: game API service, MCP adapter, operator CLI, first scenario
+
+**Done** (`mdb/`; tests: `tests/test_service_unit.py` 40 fake-worker unit tests, `tests/test_mcp_integration.py`, `tests/test_context_size.py`,
+`tests/test_baselines.py`; how to play: `docs/playtest.md`).
+
+- **Game API service** (`mdb/episode.py`, `manager.py`): one worker JVM per episode (`-Xmx512m`, max 2 active), slots with bearer tokens, phases
+  created/loading/waiting_for_agents/running/finished/recycled, validate-now/apply-at-next-wait pending queue with ids (`p3-p9`), re-validation at
+  apply with `dropped` reported in the wait result, `wait(max_ticks, until)` with `min_advance` = 30 + 5 per action call, per-call/turn/episode budgets,
+  turn-deadline safety net and join timeout (ticker in the service), terminal conditions, final snapshot + score, notes (8 KB), reconnect by token.
+- **MCP adapter** (`mdb/server.py`): low-level `mcp` v2.3 `Server`, Streamable HTTP at `/mcp/v1`, **stateless + JSON responses** (every request is
+  authorised by its bearer token, so reconnect = same token), HTTP 401 gate, 37 tools each with `outputSchema`, `structuredContent` and a terse text
+  rendering (`mdb/render.py`). The MCP client validates `structuredContent` against `outputSchema` (it caught one wrong schema), so the integration tests
+  cover every schema they touch. stdio shim: `mdb mcp-stdio`. Operator API on a separate port with a separate token (`runs/.operator_token`).
+- **CLI** `mdb serve | episode create/list/status/abort/export | mcp-stdio | baseline`. `episode create` prints the slot token, MCP URL and the
+  `claude mcp add --transport http ...` command (syntax verified against `claude mcp add --help`).
+- **Scenario** `scenarios/survival/ground-zero-15.yaml`: waveTimer on, first wave after 120 s then every 60 s, loadout 500 copper / 100 lead, `winWave: 15`,
+  tutorial objectives hidden (`show_objectives: false`), lancer banned. Loader validates keys/types with `did_you_mean`.
+- **Scoring** (`mdb/scoring.py`): raw = waves survived capped at the target (win = target; a lost game does not count the wave that killed the core),
+  tie-breaks core hp and buildings lost (count; value needs costs, later), `clamp((x-idle)/(ref-idle))` with the unclamped excess as `superhuman_margin`.
+- **Logs** per episode in `runs/<id>/`: `transcript.jsonl` (every call: args, result, text, wall-clock, tick before/after), `actions.jsonl` (applied actions per
+  turn + dropped ids + advanced ticks = replay log), `episode.json`, `metrics.json` (score, efficiency), `initial.msav`, `final.msav`, `keyframes/turn-NNNN.msav`
+  every 10 turns with state hashes in `keyframes.jsonl`.
+- **Worker addition**: `lookup {name}` RPC (`ContentMethods.java`; block/item/unit basics, multi-tile footprint text); the API uses it for `lookup` and for footprint
+  hints on `build`.
+
+**Baselines** (ground-zero-15, seeds 0-2, `uv run mdb baseline idle|reference`; full run ~3 s wall per reference episode):
+
+| Bot | waves survived (seeds 0,1,2) | Notes |
+| --- | --- | --- |
+| idle (`wait` only) | 1, 1, 1 | one dagger plus wave 2 kill the core at tick ~11,500 (the builder unit does not shoot) |
+| reference (`mdb/baselines.py`) | 15, 15, 15 | ~135 turns, ~470 calls, 0 invalid actions, core 96-100% at the end; 11 drills, router-fed duo chain, duos at the core, double wall across the 29-tile opening at y=77/78 |
+
+The scenario file carries `idle_baseline: 1`, `reference: 15`. A Claude Code play-test (Sonnet, `claude -p`, ~38 tool calls) also won 15/15 with the core at 47%;
+Haiku survived the first wave with 6 drills + 6 drill-fed duos in 15 calls. Both found real friction that is fixed (see below).
+
+**Measured result sizes** (`tests/test_context_size.py`, tokens ~ chars/4, text rendering / structuredContent JSON; mid-game ground-zero with ~60 buildings):
+
+| Result | text | structured |
+| --- | --- | --- |
+| `get_status` (digest) / `full=true` | 50 / 82 | 67 / 127 |
+| `wait` (quiet / typical combat turn in a real Sonnet play-through) | 58 / median 178, max 225 | 76 |
+| `get_briefing` | 350 | 415 |
+| `observe_region` 32x32, block+ore (default) / all four layers | 648 / 1272 | 614 / 1203 |
+| `list_buildings` (default, ~20 entries, runs merged) / `detail=count` | 190 / 23 | 379 / 28 |
+| `find_ores`, `wave_info(3)`, `list_units`, `get_map_info` | 153, 39, 16, 51 | 202, 90, 28, 85 |
+| `api_manual('timing')`, `mlog_reference()` | 365, 228 | 375, 1181 |
+| `tools/list`: everything / names+descriptions+input schemas | 6,700 / 3,900 | 37 tools |
+
+The test enforces ceilings on all of these (digest < 1k tokens; wait without events < 500). The tool list is the largest fixed cost; output schemas are about 2.8k tokens of it.
+
+**Findings and deviations**
+
+- `mcp` Python SDK is v2.3 (not v1): `mcp.server.lowlevel.Server(on_list_tools=..., on_call_tool=...)`, `mcp_types`, `httpx2`; the request (and headers) is `ctx.request`.
+  I used the low-level server, not `MCPServer`, to control schemas and results exactly. Stateless HTTP + JSON responses are the simplest thing that satisfies "reconnect with the same token".
+- `wait` conditions only fire after the minimum advance; if the matching event already happened inside the minimum, the wait stops right after it (otherwise `until` would be silently lost).
+- Item rates are net of spending; during construction they are meaningless (a build turn showed -3,500/min), so rates are paused while the builder is active.
+- A drill can feed a turret directly (adjacent), and a **full wall across the 29-tile opening** (y=77/78; y=79 is `darkness`) makes ground waves stop and shoot walls while duos kill them; this is what makes the reference bot win.
+  The first reference wall at y=79 failed with `darkness` for 95% of its actions; the invalid-action metric exposed it.
+- The wave counter semantics are the engine's (`state.wave` starts at 1 and increments on spawn); win = counter reaches `winWave` with no enemies. Documented in `api_manual`, text says "wave counter".
+- `wave_spawned` event `enemies` is the count before spawning (0); the text no longer shows it.
+- Not enforced yet: slot `tools` allowlist, `knowledge_tools` toggle (only `lookup` exists), schematics rule beyond the worker's check, token-clock/real-time modes (deferred).
+
+**Open**
+
+- Building value lost (tie-break) is a count; needs block costs from `lookup`/refgen. Tokens used per episode are not available server-side.
+- Multi-slot semantics (`still_waiting`, earliest wake-up) are not implemented (single slot only; the loader rejects more).
+- `mdb run/replay/leaderboard` and the Inspect runner are later milestones; `actions.jsonl` is written but not yet replayed/verified.
+- `docs/worker-rpc.md` has a `lookup` line that is still uncommitted next to the determinism agent's edits to that file.
+- Stateless HTTP means no server push; if a client later needs long waits beyond its tool timeout, add the `still_waiting` protocol.
+
 ## 2026-11-05 - milestone 1B: determinism patches, snapshot extras, determinism suite
 
 **Gate met** (36,000 ticks, 10 runs per case, `uv run engine/scripts/determinism_check.py all --runs 10 --parallel 2`, 272 s; raw logs in

@@ -64,7 +64,7 @@ def _event(e: dict[str, Any]) -> str:
     if t == "core_destroyed":
         return f"{at}CORE DESTROYED"
     if t == "wave_spawned":
-        return f"{at}wave {e.get('wave')} spawned ({e.get('enemies')} enemies)"
+        return f"{at}wave {int(e.get('wave', 1)) - 1} spawned (wave counter now {e.get('wave')})"
     if t == "unit_lost":
         return f"{at}lost {e.get('n', 1)}x {e.get('unit')}{' (you)' if e.get('player') else ''} at ({e.get('x')},{e.get('y')})"
     if t in ("built", "deconstructed"):
@@ -88,7 +88,11 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
         head += f" | GAME OVER winner={d.get('winner')}"
     lines.append(head)
     if "items" in d:
-        lines.append("items: " + (_items(d["items"], d.get("rate")) or "none") + (" (rates paused: builder active)" if d.get("rate_paused") else ""))
+        lines.append(
+            "items: "
+            + (_items(d["items"], d.get("rate")) or "none")
+            + (" (rates paused: builder active)" if d.get("rate_paused") else "")
+        )
     me = d.get("me")
     if me:
         if me.get("dead"):
@@ -153,7 +157,9 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
         lines.append("notes: " + d["notes"].replace("\n", " | "))
     left = d.get("left")
     if left:
-        lines.append(f"left: {left['turns']} turns, {left['ticks']} ticks, {left['calls_this_turn']} calls this turn, {left['calls_total']} calls total")
+        lines.append(
+            f"left: {left['turns']} turns, {left['ticks']} ticks, {left['calls_this_turn']} calls this turn, {left['calls_total']} calls total"
+        )
     return lines
 
 

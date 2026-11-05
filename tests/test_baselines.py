@@ -27,7 +27,14 @@ def test_idle_scores_low_reference_scores_high(service):  # noqa: F811
     assert ref.result["efficiency"]["invalid_action_rate"] < 0.1
     assert ref.result["efficiency"]["turns"] < sc.timing.max_turns
     # outputs per episode
-    for name in ("transcript.jsonl", "actions.jsonl", "episode.json", "metrics.json", "final.msav", "initial.msav"):
+    for name in (
+        "transcript.jsonl",
+        "actions.jsonl",
+        "episode.json",
+        "metrics.json",
+        "final.msav",
+        "initial.msav",
+    ):
         assert (ref.run_dir / name).is_file(), name
     assert list((ref.run_dir / "keyframes").glob("turn-*.msav"))
     assert idle.result["score"]["raw"] < ref.result["score"]["raw"]

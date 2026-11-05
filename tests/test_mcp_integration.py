@@ -119,9 +119,15 @@ def test_play_a_few_turns_over_mcp(service, episode):  # noqa: F811
     assert "jump" in text_of(o["ref"])
     assert o["manual"].structured_content["topic"] == "timing"
     assert o["status"].structured_content["tick"] == 300
-    assert o["build"].structured_content["footprint"]["mechanical-drill"].startswith("origin is the bottom-left")
-    assert o["look"].structured_content["range_tiles"] > 5 and "copper" in o["look"].structured_content["ammo"]
-    assert o["look2"].structured_content["size"] == 2 and o["look2"].structured_content["cost"]["copper"] == 12
+    assert (
+        o["build"].structured_content["footprint"]["mechanical-drill"].startswith("origin is the bottom-left")
+    )
+    assert (
+        o["look"].structured_content["range_tiles"] > 5 and "copper" in o["look"].structured_content["ammo"]
+    )
+    assert (
+        o["look2"].structured_content["size"] == 2 and o["look2"].structured_content["cost"]["copper"] == 12
+    )
     assert o["look3"].is_error and "dagger" in text_of(o["look3"])
     # the text rendering is terse prose/tables, never a JSON dump
     assert not text_of(o["wait"]).lstrip().startswith("{")

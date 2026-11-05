@@ -347,6 +347,8 @@ All take optional `team` (`"enemy"` = wave team, or a team name) or `slot` (use 
 - `team_plans {team?, limit?, cursor?}` -> `{total, plans: [{block, x, y, rot?}], next?}`: the team's ghost rebuild plans (`TeamData.plans`, filled when `rules.ghostBlocks` and a block is destroyed); clear with the `clear_team_plans` action.
 - `minimap {scale?=1 (1-4), units?=true}` -> `{width, height, scale, png (base64), note}`: `MapIO.generatePreview` (1 pixel per tile, north up, buildings in team colours) with units drawn on top (player units white).
 
+- `lookup {name}` -> `{kind: block|item|unit, name, title, ...}`: basic stats by internal or English name (blocks: `size, health, cost, build_s, category, footprint, power_use_per_s, range_tiles/reload_ticks/ammo` for turrets, `drill_tier`; items: hardness, cost; units: health, armor, speed, range, flying). `unknown_content` with suggestions on a miss. The game reference proper is milestone 3.
+
 Measured (groundZero, this machine): stepping 87k ticks/s idle, 105k with a player, 25k with 60 extra daggers; `digest` 0.7 ms, 64x50 region 2.7 ms, minimap 19 ms.
 
 ## Adding a method
