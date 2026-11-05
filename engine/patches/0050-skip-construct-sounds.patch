@@ -1,0 +1,13 @@
+diff --git a/core/src/mindustry/world/blocks/ConstructBlock.java b/core/src/mindustry/world/blocks/ConstructBlock.java
+index 0ef333e87..09f2fc847 100644
+--- a/core/src/mindustry/world/blocks/ConstructBlock.java
++++ b/core/src/mindustry/world/blocks/ConstructBlock.java
+@@ -121,6 +121,8 @@ public class ConstructBlock extends Block{
+     }
+ 
+     static boolean shouldPlay(){
++        //mdb: sounds are wall-clock gated and calcPitch draws from the global Mathf.rand; skip entirely when headless
++        if(headless) return false;
+         if(Time.timeSinceMillis(lastPlayed) >= 32){
+             lastPlayed = Time.millis();
+             return true;

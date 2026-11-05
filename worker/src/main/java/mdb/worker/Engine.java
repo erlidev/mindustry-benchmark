@@ -10,6 +10,7 @@ import arc.util.serialization.*;
 import arc.util.serialization.Jval.*;
 import mindustry.*;
 import mindustry.core.*;
+import mindustry.entities.*;
 import mindustry.core.GameState.*;
 import mindustry.game.*;
 import mindustry.game.EventType.*;
@@ -51,9 +52,9 @@ public class Engine{
     /** Rules/mode of the last {@code load}, for observation. */
     public String modeName = "";
     public long seed;
-
     /** Run once before every tick of {@link #step} (gameplay: drives player movement). */
     public Runnable beforeTick;
+
     private Throwable bootFailure;
 
     public Engine(Fi dataDir){
@@ -209,11 +210,11 @@ public class Engine{
         }
 
         try{
-            logic.reset();
+            resetForNewWorld();
             // Map loading scatters boulders etc. with the global Mathf.rand, which Team's static init seeds randomly
-            // (game/Team.java:44-53). Seeding it here makes the first frame reproducible. Part B seeds the other
-            // generators (GlobalVars.rand, physics, Lightning, ...) and extends the snapshot extras accordingly.
-            Mathf.rand.setSeed(seed);
+            // (game/Team.java:44-53). Determinism.reseed seeds it (and GlobalVars.rand, Weather.rand, the physics
+            // separation generators via Determinism.derive) from the episode seed before anything draws from them.
+            Determinism.reseed(seed);
             world.loadMap(map, map.applyRules(mode));
             if(state.map != map) throw new MapException(map, "map failed to load (see log)");
             state.rules = buildRules(map, mode, rulesOverrides);
@@ -229,6 +230,40 @@ public class Engine{
         Log.info("Loaded map '@' (@x@) mode @", map.name(), world.width(), world.height(), mode);
     }
 
+    /**
+     * Brings JVM-global state to what a fresh JVM has before a world is created (so that a load or restore in a
+     * long-lived worker is indistinguishable from one in a new JVM): pending main-thread posts and {@code Time.run}
+     * tasks from the previous world are discarded, id counters and the internal clock restart.
+     */
+    private void resetForNewWorld(){
+        app.drainPosts(); // e.g. Pathfinder's mainList.add(path) posted by the previous world must not leak into the next
+        logic.reset(); // also clears Time.run tasks
+        Groups.updatePooling(); // entities removed by the reset are freed (and re-id'd: Bullet.reset draws EntityGroup.nextId) on the next frame otherwise
+        app.drainPosts();
+        clearPools();
+        Time.setInternalTime(0);
+        EntityGroup.lastId = 0;
+    }
+
+    /**
+     * Empties every Arc object pool. Pooled objects (bullets, status entries, ...) come back from {@code Pools} with
+     * whatever their previous life left behind in fields that {@code reset()} does not clear, so a world created in a
+     * JVM that already ran one would otherwise differ from the same world in a fresh JVM.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void clearPools(){
+        try{
+            java.lang.reflect.Field f = arc.util.pooling.Pools.class.getDeclaredField("typePools");
+            f.setAccessible(true);
+            ObjectMap<Class, arc.util.pooling.Pool> pools = (ObjectMap<Class, arc.util.pooling.Pool>)f.get(null);
+            synchronized(arc.util.pooling.Pools.class){
+                for(arc.util.pooling.Pool p : pools.values()) p.clear();
+            }
+        }catch(Throwable t){
+            Log.warn("could not clear object pools: @", t);
+        }
+    }
+
     // ------------------------------------------------------------------ stepping
 
     public static final class StepResult{
@@ -236,6 +271,8 @@ public class Engine{
         public long tick;
         public String reason = "max_ticks";
         public final Seq<Jval> events = new Seq<>();
+        /** Extra result fields (events_dropped, kills) from {@link StepConditions#end}. */
+        public Jval extra;
     }
 
     /**
@@ -250,11 +287,10 @@ public class Engine{
             r.tick = (long)state.tick;
             return r;
         }
-        /** Extra result fields (events_dropped, kills) from {@link StepConditions#end}. */
-        public Jval extra;
         until.begin();
         try{
             for(long i = 0; i < maxTicks; i++){
+                if(beforeTick != null) beforeTick.run();
                 app.frame();
                 r.ticks++;
                 String why = until.check(r.events);
@@ -268,8 +304,10 @@ public class Engine{
             Log.err("engine fault during step", t);
             throw RpcException.app("engine_fault", "engine threw during step: " + Strings.getSimpleMessage(t));
         }
+        Jval[] extra = new Jval[1];
+        until.end(r.events, extra);
+        r.extra = extra[0];
         r.tick = (long)state.tick;
-                if(beforeTick != null) beforeTick.run();
         return r;
     }
 
@@ -283,9 +321,6 @@ public class Engine{
         o.put("wavetime", (double)state.wavetime);
         o.put("enemies", state.enemies);
         o.put("game_over", state.gameOver);
-        Jval[] extra = new Jval[1];
-        until.end(r.events, extra);
-        r.extra = extra[0];
         o.put("mode", modeName);
         Jval map = Jval.newObject();
         map.put("name", state.map == null ? "" : state.map.name());
@@ -342,20 +377,18 @@ public class Engine{
         // same stream stack as SaveIO.write(Fi): deflate, then the DataOutputStream inside SaveIO.write
         SaveIO.write(new FastDeflaterOutputStream(bos), new SaveOptions());
         s.save = bos.toByteArray();
-        Jval extras = Jval.newObject();
-        extras.put("format", 1);
-        extras.put("tick", (long)state.tick);
-        extras.put("time_internal", Time.getInternalTime());
-        extras.put("mode", modeName);
-        extras.put("seed", seed);
-        // part B: generator states, Lightning.lastSeed, EntityGroup.lastId, global time, state.updateId go here.
-        s.extras = extras;
+        s.extras = SnapshotExtras.capture(this);
         return s;
     }
 
     public void restore(byte[] save, Jval extras){
         if(faulted) throw RpcException.app("engine_faulted", "the engine threw during a previous step; restart the worker");
+        boolean haveExtras = extras != null && extras.isObject();
         try{
+            resetForNewWorld();
+            // seed first: the physics generators are derived from it when the world loads
+            long episodeSeed = haveExtras && extras.has("determinism_seed") ? Long.parseLong(extras.get("determinism_seed").asString()) : seed;
+            Determinism.reseed(episodeSeed);
             SaveIO.load(new InflaterInputStream(new ByteArrayInputStream(save)), world.context);
         }catch(Throwable t){
             logic.reset();
@@ -364,10 +397,10 @@ public class Engine{
         state.rules.sector = null;
         state.set(State.playing);
         Time.clear(); // pending Time.run tasks are not part of the save
-        if(extras != null && extras.isObject()){
-            if(extras.has("time_internal")) Time.setInternalTime(extras.get("time_internal").asDouble());
+        if(haveExtras){
             if(extras.has("mode")) modeName = extras.get("mode").asString();
-            if(extras.has("seed")) seed = extras.get("seed").asLong();
+            if(extras.has("seed")) seed = Long.parseLong(extras.get("seed").asString());
+            SnapshotExtras.apply(extras);
         }
     }
 

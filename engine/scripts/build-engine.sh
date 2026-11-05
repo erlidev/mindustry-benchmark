@@ -18,7 +18,15 @@ ARCHASH=7445105cd2
 [ -d "$ENGINE/.git" ] || "$ROOT/engine/scripts/fetch-engine.sh"
 PATCHSET="$(python3 "$ROOT/engine/patches/apply.py" | tee /dev/stderr | sed -n 's/.*patchset sha256 \([0-9a-f]*\).*/\1/p' | tail -1)"
 
-GRADLE_ARGS=(--no-daemon -Pbuildversion=160.7 -PshowCommitHash)
+# The engine's gradle.properties asks for -Xmx8192m; cap it (host has little RAM) but keep its --add-opens flags.
+JVMARGS="$(python3 -I - "$ENGINE/gradle.properties" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read().replace("\\\n", " ")
+m = re.search(r"^org\.gradle\.jvmargs=(.*)$", t, re.M)
+print(re.sub(r"-Xmx\d+m", "-Xmx" + "1536m", m.group(1)))
+PY
+)"
+GRADLE_ARGS=(--no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=$JVMARGS" -Pbuildversion=160.7 -PshowCommitHash)
 if [ -n "${MDB_LOCAL_ARC:-}" ]; then
   [ -d "$ROOT/third_party/arc" ] || { echo "third_party/arc missing; run fetch-engine.sh" >&2; exit 1; }
   ln -sfn "$ROOT/third_party/arc" "$ROOT/third_party/Arc"   # picked up by settings.gradle ("Compiling with localArc")

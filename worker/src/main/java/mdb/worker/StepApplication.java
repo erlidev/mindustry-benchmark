@@ -56,6 +56,11 @@ public class StepApplication extends HeadlessApplication{
         }
     }
 
+    /** Runs the pending {@code Core.app.post} tasks without ticking (used when a world is replaced). */
+    public void drainPosts(){
+        for(int i = 0; i < 3; i++) runnables.run();
+    }
+
     /** Pauses, disposes all listeners and the application. */
     public void shutdown(){
         synchronized(listeners){

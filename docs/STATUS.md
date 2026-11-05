@@ -1,5 +1,60 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 1B: determinism patches, snapshot extras, determinism suite
+
+**Gate met** (36,000 ticks, 10 runs per case, `uv run engine/scripts/determinism_check.py all --runs 10 --parallel 2`, 272 s; raw logs in
+`runs/determinism/`, gitignored). Four cases, each scripted through the test-only `debug_*` RPC (never exposed to agents) with periodic events:
+
+| Case (map) | What runs | Fresh JVMs, same seed, 36,000 ticks | Snapshot @3600 -> 10 fresh JVMs, +18,000 ticks | 10 restores in one JVM vs fresh | 3 loads in one JVM vs fresh (12,000 ticks) |
+| --- | --- | --- | --- | --- | --- |
+| construction (fortress) | real builder-unit construction of drills + BFS-routed conveyors, instant turrets, power nodes/solar/battery/arc turrets, waves | 10/10 | 10/10 | 10/10 | pass |
+| waves (maze) | 900-tick waves, defended core, own units, lightning/arc, 100+ enemy units at the end | 10/10 | 10/10 | 10/10 | pass |
+| attack (fungalPass) | enemy `crux` with `buildAi` + `rtsAi` (678 buildings), squads of both sides | 10/10 | 10/10 | 10/10 | pass |
+| commanded (fork) | 50+ commanded ground/legged/mech/flying units, formations, `ControlPathfinder`, walls placed under paths | 10/10 | 10/10 | 10/10 | pass |
+
+Every checkpoint (every 600 ticks plus around every event, 242 per 36,000-tick run) compares the total hash and all 13 section digests. Extra runs: seed 7, 10 runs x 4 cases x
+36,000 ticks all identical; `-XX:hashCode` modes 0/1/3/4 cycled over 8 runs x 4 cases x 36,000 ticks all identical (identity-hash ordering cannot leak). First-frame
+hash right after `load`: 1 distinct value in every case (40 boots) and 1 in 90 further boots (3 maps) that only `load` and step once. Run it with
+`uv run pytest -m slow tests/test_determinism.py` (defaults 3 runs x 12,000 ticks; env knobs `MDB_DET_RUNS/TICKS/CONT` for the full gate); `uv run pytest` skips it.
+
+**What was patched** (`engine/patches/`, see its README): 0010 determinism core (`mindustry.game.Determinism`: episode seed, game-time clock, derived seeds; physics separation
+`Rand` per layer; enemy-field `hashCode()` seed replaced; public `Lightning.lastSeed`/`EntityGroup.lastId`; `PhysicsProcess.reset` clears `pendingAdds`), 0020 `Pathfinder`/
+`ControlPathfinder` pumped on the main thread once per frame without time budget and all `Time.millis()` gates on game time, 0030 formations inline, 0040 insertion-ordered
+sets (`tmpTiles`, `tileSet`, `PowerNode.graphs`, `RtsAI.damagedSet`, plus `ControlPathfinder.unitRequests/invalidRequests`), 0050 no construction sounds when headless.
+Worker side: `Determinism.reseed(seed)` before every map load / restore (seeds `Mathf.rand`, `GlobalVars.rand`, `Weather.rand`, physics generators; `load` param `seed`),
+`SnapshotExtras` (rand states, `Lightning.lastSeed`, `EntityGroup.lastId`, `state.updateId`, internal time, seed), `resetForNewWorld()` (drain `Core.app.post`, free pooled
+entities, clear Arc pools, drop `Time.run` tasks, zero internal clock/id counter) used by both `load` and `restore`. Fog patches skipped (deferred).
+
+**Are the patches needed? Negative controls** (engine rebuilt without one patch, same suite, 4-6 runs x 12,000 ticks): without 0020 construction and commanded fail (1/6 identical,
+`units` diverge at tick 1,200-1,500); without 0030 commanded fails (1/6); without 0040 construction and attack fail under varied `-XX:hashCode` (1/4, `building_items` at tick
+300-1,500). Without 0050 nothing failed in 6 runs: that call fires only on a wall-clock schedule and the simulation runs far faster than real time, so 0050 stays on code-reading
+evidence only. Useful finding: with the JVM default `hashCode=5` (thread-local xorshift) identity hashes are *mostly reproducible* (8/8 identical even without 0040), which is
+why identity-hash ordering looked intermittent in the prototype; varying `-XX:hashCode` makes the dependence deterministic to detect.
+
+**The spec's "1 in 3 to 1 in 10 same-seed runs start from a different world state, cause unknown".** Not reproducible any more: 130 boots, 0 first-frame mismatches. Evidence for the
+cause: (1) milestone 1A showed unseeded boulder scatter (`Mathf.rand`, reseeded randomly by `Team.<clinit>`) differs in 100% of fresh JVMs, so the prototype's partial rate must come
+from a second, racy mechanism; (2) likely candidates, both removed here: `Mathf.rand` consumed on a wall-clock/thread schedule (construction sounds, pathfinder/formation threads)
+and identity-hash iteration whose order depends on which thread hashed an object first. I cannot prove which one the prototype hit; the suite would catch either.
+
+**Restores within one JVM diverged** - three real engine/worker causes, all fixed: (a) `PhysicsProcess.reset()` kept `pendingAdds`, so bodies of units added since the last frame joined
+the next world's physics (positions drift within 100 ticks); (b) entities removed by `logic.reset()` are only freed on the next frame, and `Bullet.reset()` draws `EntityGroup.nextId()`,
+shifting every later entity id by the number of old bullets; (c) pending `Core.app.post` tasks (e.g. `Pathfinder` `mainList.add`) leaked from the old world. Fixed in `resetForNewWorld`
+and patch 0010. Restores are now bit-identical across fresh and long-lived JVMs.
+
+**Still different, by design.** The continued original and a restore of its own snapshot diverge from the first checkpoint (300 ticks) after the snapshot: bullets in flight, unit AI state,
+pathfinder caches and interval-timer phases are not in the save (spec: a snapshot is a branch point). Exact replay = re-simulate from the start, or restore into a fresh worker
+and replay the actions after it. `Time.globalTime` is not restored (visual only). The physics generators are re-derived from the seed on restore, not restored mid-stream.
+
+**Audit notes** (searched `core/src` for wall clock, threads, unseeded `Rand`, hash iteration). Remaining wall-clock uses are net/UI/sound only (`NetServer`, `SoundControl`, `Settings`
+backups) plus `LExecutor.syncTime` (network sync); remaining unseeded `Rand`s are visual (`Fx`, `ParticleEffect`, `TriangleEffect`, `Liquid`, `SuppressionFieldAbility.draw`, `EnvRenderers`) or re-seeded
+before each use (`Lightning.random`, `FlyingAI.rand`, `EnemyCoreField.rand`, `Angles.rand`, `Mathf.seedr`). Async: only `PhysicsProcess` still uses `mainExecutor` (one single-threaded task per
+collision layer, joined at the start of the next frame, own `Rand`): deterministic as built and verified. Not covered: fog (deferred), cross-hardware float differences (JVM
+`Math.sin`/`atan2` intrinsics could differ between CPU types; all runs here are one machine), NetServer snapshot timing once real network clients exist (the stub players bypass it).
+
+**Housekeeping.** `build-engine.sh` now caps Gradle at 1.5 GB heap and 2 workers (keeps the engine's `--add-opens`); test JVMs run `-Xmx512m`, at most 2 at once. Test-only RPC:
+`-Dmdb.debug.rpc=true` (documented in `docs/worker-rpc.md`). Spec checkboxes "Find why some same-seed runs start from a different world state" and "Exercise ControlPathfinder and
+formations with commanded units" can be ticked; the owner should decide whether a 1-run-in-N residual risk at the first frame is acceptable given 0 in 130 here.
+
 ## 2026-11-05 - milestone 2A: gameplay RPC in the worker
 
 **Done** (reference: `docs/worker-rpc.md`, "Gameplay RPC"; tests: `tests/test_worker_gameplay.py`, 35 tests, ~8 s, one JVM at a time with `-Xmx512m`).

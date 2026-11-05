@@ -119,7 +119,7 @@ Starts a fresh game (like `ServerControl`'s `host`: `logic.reset()`, `world.load
 | `map` (alias `path`) | string | Built-in map name (`groundZero`, `frozenForest`, `fortress`, ...) looked up as `maps/serpulo/N.msav`, `maps/N.msav`, `maps/default/N.msav`, `maps/erekir/N.msav`; or a path (contains `/` or ends `.msav`) to a map file |
 | `mode` | string | `survival` (default), `sandbox`, `attack`, `pvp` (`Gamemode`) |
 | `rules` | object | Overrides merged into the map's rules with `JsonIO.read(rules, json)`, i.e. any `Rules` field: `{"waveSpacing": 3600, "winWave": 10}` |
-| `seed` | int | Default 0. Seeds `Mathf.rand` before the map loads (boulder scatter uses it). Part B extends this to all generators |
+| `seed` | int | Default 0. Episode seed: seeds `Mathf.rand` (boulder scatter at map load), `GlobalVars.rand` (mlog `rand`), `Weather.rand` and the per-layer physics separation generators from independent streams derived from it (`mindustry.game.Determinism`, engine patch 0010), before the map loads |
 | `team_rules` | object | `{team: {TeamRule field: value}}`, e.g. `{"crux": {"buildAi": true, "rtsAi": true}}`; applied after the rules are installed. Unknown team or field is `invalid_rules` |
 
 `rules` is validated against the `Rules` fields (`invalid_rules` with `did_you_mean` on a typo; `fog: true` is `fog_unsupported`).
@@ -207,15 +207,20 @@ sorted by `id`. Floats are hashed by bit pattern. `state_hash_parts` gives each 
 
 ### `snapshot`
 No params. `SaveIO.write` to memory: returns `{data: "<base64 .msav bytes>", size, extras: {...}, tick, save_ms}`.
-`extras` is the placeholder for what the save omits (spec "Snapshot extras"): currently `format, tick, time_internal,
-mode, seed`. Part B adds generator states, `Lightning.lastSeed`, `EntityGroup.lastId`, global time and `state.updateId`.
+`extras` carries what the save omits and game logic depends on (spec "Snapshot extras"; `mdb.worker.SnapshotExtras`,
+format 2): `tick, mode, seed, determinism_seed, time_internal` (hex of the double's bits), `rand_mathf`/`rand_global`/
+`rand_weather` (`seed0:seed1` hex), `lightning_last_seed`, `entity_last_id`, `update_id`. 64-bit values are strings.
+`Time.globalTime` is not captured (visual only). Pass `extras` back to `restore` unchanged.
 **A snapshot is a branch point, not a pause**: bullets in flight, AI state, pathfinder caches and `Time.run` tasks are
 not saved (see spec, Engine worker).
 
 ### `restore`
-Params `data` (base64 from `snapshot`), optional `extras` (as returned). `logic.reset()` + `SaveIO.load`, sets state
-to playing, clears pending `Time.run` tasks, restores `time_internal`, `mode`, `seed` from extras. Returns
-`{tick, load_ms}`. Error `restore_failed`.
+Params `data` (base64 from `snapshot`), optional `extras` (as returned). First brings JVM-global state to what a fresh JVM has
+(drains pending `Core.app.post` tasks, `logic.reset()`, frees pooled entities, clears Arc object pools, drops `Time.run`
+tasks, zeroes the internal clock and `EntityGroup.lastId`), seeds the generators from `extras.determinism_seed`, runs
+`SaveIO.load`, then applies the extras. A restore is therefore identical in a fresh JVM and in a JVM that ran before (verified
+by `engine/scripts/determinism_check.py snap`); it is not identical to *continuing* the original run (bullets, AI state,
+pathfinder caches are not in the save). Returns `{tick, load_ms}`. Error `restore_failed`.
 
 ### `shutdown`
 Answers `"bye"`, then the worker disposes the application and exits 0. Closing stdin does the same.
@@ -373,3 +378,10 @@ posting to `Core.app` from another thread.
 plus `info/load/step/observe/state_hash/snapshot/restore`. `WorkerError.name` is the stable `data.code`.
 A timed-out call kills the worker (`WorkerTimeout`), since its state is then unknown. `MDB_WORKER_JVM_ARGS` overrides the
 default `-XX:+UseSerialGC -Xmx1024m -Xss4m`.
+
+## Test-only RPC (`-Dmdb.debug.rpc=true`)
+
+`DebugMethods` registers `debug_scan`, `debug_place`, `debug_build`, `debug_spawn`, `debug_command`, `debug_give`, `debug_core`,
+`debug_heal_cores`, `debug_stats`, `debug_units`, `debug_bullets` for the determinism suite (`engine/scripts/determinism_check.py`).
+They bypass every gameplay rule and exist only when the JVM is started with that system property, which the game API service never
+sets, so agents cannot reach them. Do not build features on them; use the gameplay methods.

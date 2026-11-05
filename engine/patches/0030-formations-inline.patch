@@ -1,0 +1,24 @@
+diff --git a/core/src/mindustry/ai/UnitGroup.java b/core/src/mindustry/ai/UnitGroup.java
+index b79fde209..52893debc 100644
+--- a/core/src/mindustry/ai/UnitGroup.java
++++ b/core/src/mindustry/ai/UnitGroup.java
+@@ -40,8 +40,8 @@ public class UnitGroup{
+             unit.command().groupIndex = i;
+         }
+ 
+-        //run on new thread to prevent stutter
+-        Vars.mainExecutor.submit(() -> {
++        //mdb: computed inline instead of on an executor thread, so the result is ready on the same frame
++        ((Runnable)() -> {
+             //unused space between circles that needs to be reached for compression to end
+             float maxSpaceUsage = 0.7f;
+             boolean compress = true;
+@@ -150,7 +150,7 @@ public class UnitGroup{
+                     }
+                 });
+             }
+-        });
++        }).run();
+     }
+ 
+     public void updateRaycast(int index, Vec2 dest){

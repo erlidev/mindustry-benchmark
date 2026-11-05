@@ -1,0 +1,52 @@
+diff --git a/core/src/mindustry/ai/RtsAI.java b/core/src/mindustry/ai/RtsAI.java
+index bf34924ae..d1efa5131 100644
+--- a/core/src/mindustry/ai/RtsAI.java
++++ b/core/src/mindustry/ai/RtsAI.java
+@@ -39,7 +39,7 @@ public class RtsAI{
+ 
+     final Interval timer = new Interval(10);
+     final TeamData data;
+-    final ObjectSet<Building> damagedSet = new ObjectSet<>();
++    final ObjectSet<Building> damagedSet = new OrderedSet<>(); //mdb: insertion ordered, identity hashes vary per JVM
+     final Seq<Building> damaged = new Seq<>(false);
+ 
+     //must be static, as this class can get instantiated many times; event listeners are hard to clean up
+diff --git a/core/src/mindustry/entities/comp/BuildingComp.java b/core/src/mindustry/entities/comp/BuildingComp.java
+index 4b4b90593..005e5faa8 100644
+--- a/core/src/mindustry/entities/comp/BuildingComp.java
++++ b/core/src/mindustry/entities/comp/BuildingComp.java
+@@ -54,7 +54,7 @@ import static mindustry.Vars.*;
+ abstract class BuildingComp implements Posc, Teamc, Healthc, Buildingc, Timerc, QuadTreeObject, Displayable, Sized, Senseable, Controllable, Settable, AmbientSource{
+     //region vars and initialization
+     static final float timeToSleep = 60f * 1, recentDamageTime = 60f * 5f;
+-    static final ObjectSet<Building> tmpTiles = new ObjectSet<>();
++    static final ObjectSet<Building> tmpTiles = new OrderedSet<>(); //mdb: insertion ordered, identity hashes vary per JVM
+     static final Seq<Building> tempBuilds = new Seq<>();
+     static final BuildTeamChangeEvent teamChangeEvent = new BuildTeamChangeEvent();
+     static final BuildDamageEvent bulletDamageEvent = new BuildDamageEvent();
+diff --git a/core/src/mindustry/world/Tile.java b/core/src/mindustry/world/Tile.java
+index 2454d2a96..0b59bc95c 100644
+--- a/core/src/mindustry/world/Tile.java
++++ b/core/src/mindustry/world/Tile.java
+@@ -28,7 +28,7 @@ public class Tile implements Position, QuadTreeObject, Displayable{
+     private static final TileFloorChangeEvent floorChange = new TileFloorChangeEvent();
+     private static final TileOverlayChangeEvent overlayChange = new TileOverlayChangeEvent();;
+ 
+-    private static final ObjectSet<Building> tileSet = new ObjectSet<>();
++    private static final ObjectSet<Building> tileSet = new OrderedSet<>(); //mdb: insertion ordered, identity hashes vary per JVM
+     private static final IntSet staleGraphs = new IntSet();
+ 
+     /**
+diff --git a/core/src/mindustry/world/blocks/power/PowerNode.java b/core/src/mindustry/world/blocks/power/PowerNode.java
+index 56cf029ae..94fc7ac26 100644
+--- a/core/src/mindustry/world/blocks/power/PowerNode.java
++++ b/core/src/mindustry/world/blocks/power/PowerNode.java
+@@ -24,7 +24,7 @@ import static mindustry.Vars.*;
+ 
+ public class PowerNode extends PowerBlock{
+     protected static int returnInt = 0;
+-    protected final static ObjectSet<PowerGraph> graphs = new ObjectSet<>();
++    protected final static ObjectSet<PowerGraph> graphs = new OrderedSet<>(); //mdb: insertion ordered, identity hashes vary per JVM
+     /** The maximum range of all power nodes on the map */
+     protected static float maxRange;
+ 

@@ -92,6 +92,7 @@ uv sync                                     # Python env
 uv run pytest                               # Python tests (worker smoke tests skip if the engine is not built)
 uv run ruff check . && uv run ruff format . # lint / format
 uv run engine/scripts/measure_worker.py [map]   # boot / load / ticks-per-sec / RSS / snapshot numbers
+uv run engine/scripts/determinism_check.py all --runs 10   # determinism gate (fresh JVMs, snapshots, reload); `pytest -m slow tests/test_determinism.py`
 ```
 
 Worker protocol, process model and error codes: `docs/worker-rpc.md`. Python client: `mdb/worker_client.py`.

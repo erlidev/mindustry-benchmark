@@ -31,3 +31,16 @@ python3 engine/patches/apply.py --check  # same as apply, prints "check ok"
    name, and re-capture the dependents (or just re-run capture in sequence).
 
 Do not put generated or binary build products here, and never touch the pinned commit/tag.
+
+## Current patches (determinism, milestone 1)
+
+| Patch | What | Why |
+| --- | --- | --- |
+| `0010-determinism-core` | New `mindustry.game.Determinism` (episode seed, `gameMillis()`, `derive()`, `reseed()`); `Lightning.lastSeed` / `EntityGroup.lastId` made public; physics separation `Rand` seeded per layer; enemy-field seed uses `team.id` instead of `hashCode()`; `PhysicsProcess.reset()` also clears `pendingAdds` | generators and counters the worker seeds/snapshots; identity hash changes per JVM; stale queued bodies of the previous world joined the next world's physics (broke same-JVM restore) |
+| `0020-pathfinder-main-thread` | `Pathfinder` / `ControlPathfinder` run no thread: `pump()` once per frame (afterGameUpdate) with no time budget; every `Time.millis()` gate uses game time; `unitRequests` / `invalidRequests` insertion ordered | thread timing and wall-clock made flow fields differ between runs |
+| `0030-formations-inline` | `UnitGroup.calculateFormation` computes inline instead of on `mainExecutor` | async formation result arrived on a racing frame |
+| `0040-ordered-sets` | `BuildingComp.tmpTiles`, `Tile.tileSet`, `PowerNode.graphs`, `RtsAI.damagedSet` are `OrderedSet` | iteration followed identity-hash order (proximity order -> item flow) |
+| `0050-skip-construct-sounds` | `ConstructBlock.shouldPlay()` returns false when headless | sound pitch drew from `Mathf.rand` on a wall-clock schedule |
+
+Fog patches are deferred with fog. `engine/scripts/determinism_check.py` is the test that each patch is needed (see
+`docs/STATUS.md` for the negative controls: reverting 0020, 0030 or 0040 makes it fail).

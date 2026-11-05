@@ -1,0 +1,275 @@
+diff --git a/core/src/mindustry/ai/ControlPathfinder.java b/core/src/mindustry/ai/ControlPathfinder.java
+index 52606f7ae..44498533d 100644
+--- a/core/src/mindustry/ai/ControlPathfinder.java
++++ b/core/src/mindustry/ai/ControlPathfinder.java
+@@ -119,7 +119,7 @@ public class ControlPathfinder implements Runnable{
+     final TaskQueue queue = new TaskQueue();
+ 
+     //individual requests based on unit - MAIN THREAD ONLY
+-    final ObjectMap<Unit, PathRequest> unitRequests = new ObjectMap<>();
++    final ObjectMap<Unit, PathRequest> unitRequests = new OrderedMap<>(); //mdb: insertion ordered (identity hashes vary per JVM)
+ 
+     final Seq<PathRequest> threadPathRequests = new Seq<>(false);
+ 
+@@ -140,7 +140,7 @@ public class ControlPathfinder implements Runnable{
+     final IntSet clustersToInnerUpdate = new IntSet();
+ 
+     //PATHFINDING THREAD - requests that should be recomputed
+-    final ObjectSet<PathRequest> invalidRequests = new ObjectSet<>();
++    final ObjectSet<PathRequest> invalidRequests = new OrderedSet<>(); //mdb: insertion ordered (identity hashes vary per JVM)
+ 
+     /** Current pathfinding thread */
+     @Nullable Thread thread;
+@@ -235,6 +235,9 @@ public class ControlPathfinder implements Runnable{
+             controlPath.updateTile(e.tile);
+         });
+ 
++        //mdb: advance the pathfinder on the main thread, once per frame, after the entity update
++        Events.run(Trigger.afterGameUpdate, () -> controlPath.pump());
++
+         //invalidate paths
+         Events.run(Trigger.update, () -> {
+             for(var req : controlPath.unitRequests.values()){
+@@ -397,12 +400,7 @@ public class ControlPathfinder implements Runnable{
+ 
+     /** Starts or restarts the pathfinding thread. */
+     private void start(){
+-        if(net.client() || thread != null) return;
+-
+-        thread = new Thread(this, "Control Pathfinder");
+-        thread.setPriority(Thread.MIN_PRIORITY);
+-        thread.setDaemon(true);
+-        thread.start();
++        //mdb: no pathfinding thread; see pump()
+     }
+ 
+     /** Stops the pathfinding thread. */
+@@ -1196,7 +1194,7 @@ public class ControlPathfinder implements Runnable{
+         //use existing request if it exists.
+         if(request != null && (request.destination == destPos ||
+             //can only recompute path only twice a second, unless it's far away
+-            (Time.timeSinceMillis(request.lastRecomputeTime) < 1000 && Mathf.dst(destX, destY, request.destination % wwidth, request.destination / wwidth) <= 4f))){
++            (Determinism.gameMillis() - request.lastRecomputeTime < 1000 && Mathf.dst(destX, destY, request.destination % wwidth, request.destination / wwidth) <= 4f))){
+             request.lastUpdateId = state.updateId;
+ 
+             Tile initialTileOn = tileOn;
+@@ -1333,7 +1331,7 @@ public class ControlPathfinder implements Runnable{
+             request.oldCache = previousField;
+ 
+             PathRequest f = request;
+-            request.lastRecomputeTime = Time.millis();
++            request.lastRecomputeTime = Determinism.gameMillis();
+ 
+             //on the pathfinding thread: initialize the request
+             queue.post(() -> {
+@@ -1545,11 +1543,15 @@ public class ControlPathfinder implements Runnable{
+         }
+     }
+ 
+-    @Override
+-    public void run(){
+-        long lastInvalidCheck = Time.millis() + invalidateCheckInterval;
++    /** mdb: game time of the last invalid-path check. */
++    long lastInvalidCheck = Determinism.gameMillis() + invalidateCheckInterval;
+ 
+-        while(true){
++    /**
++     * mdb: one iteration of the former pathfinding thread loop, run on the main thread once per frame with no time
++     * budget, so results depend only on game state.
++     */
++    public void pump(){
++        {
+             if(net.client() || invalidated) return;
+             try{
+                 if(state.isPlaying()){
+@@ -1571,8 +1573,8 @@ public class ControlPathfinder implements Runnable{
+                     clustersToUpdate.clear();
+ 
+                     //periodically check for invalidated paths
+-                    if(Time.timeSinceMillis(lastInvalidCheck) > invalidateCheckInterval){
+-                        lastInvalidCheck = Time.millis();
++                    if(Determinism.gameMillis() - lastInvalidCheck > invalidateCheckInterval){
++                        lastInvalidCheck = Determinism.gameMillis();
+ 
+                         var it = invalidRequests.iterator();
+                         while(it.hasNext()){
+@@ -1622,28 +1624,24 @@ public class ControlPathfinder implements Runnable{
+                     //each update time (not total!) no longer than maxUpdate
+                     fields.eachValue(cache -> {
+                         if(cache != null){
+-                            updateFields(cache, maxUpdate);
++                            updateFields(cache, -1);
+                         }
+                     });
+                 }
+ 
+-                try{
+-                    Thread.sleep(updateInterval);
+-                }catch(InterruptedException e){
+-                    //stop looping when interrupted externally
+-                    return;
+-                }
+             }catch(Throwable e){
+                 if(!invalidated){
+                     Log.err(e);
+-                }else{
+-                    //This pathfinder is done, don't bother doing any tasks
+-                    return;
+                 }
+             }
+         }
+     }
+ 
++    /** Thread implementation (unused by mdb; kept so the class signature is unchanged). */
++    @Override
++    public void run(){
++    }
++
+     @Struct
+     static class FieldIndexStruct{
+         int pos;
+diff --git a/core/src/mindustry/ai/Pathfinder.java b/core/src/mindustry/ai/Pathfinder.java
+index 37b4a9e81..0d8d5e26c 100644
+--- a/core/src/mindustry/ai/Pathfinder.java
++++ b/core/src/mindustry/ai/Pathfinder.java
+@@ -122,6 +122,7 @@ public class Pathfinder implements Runnable{
+             wheight = world.height();
+             threadList = new Seq<>();
+             mainList = new Seq<>();
++            lastRefreshTime = 0; //mdb: game-time throttle restarts with every world
+             clearCache();
+ 
+             for(int i = 0; i < tiles.length; i++){
+@@ -184,10 +185,18 @@ public class Pathfinder implements Runnable{
+             }
+         });
+ 
++        //mdb: no background thread; the flow fields are advanced here, once per frame, on the main thread
+         Events.run(Trigger.afterGameUpdate, () -> {
++            refreshIfNeeded();
++            pump();
++        });
++    }
++
++    private void refreshIfNeeded(){
++        {
+             if(!needsRefresh) return;
+ 
+-            long now = Time.millis();
++            long now = Determinism.gameMillis(); //mdb: game time, not wall clock
+             if(now - lastRefreshTime < refreshIntervalMs) return;
+ 
+             lastRefreshTime = now;
+@@ -210,7 +219,7 @@ public class Pathfinder implements Runnable{
+                     data.dirty = true;
+                 }
+             });
+-        });
++        }
+     }
+ 
+     private void clearCache(){
+@@ -283,12 +292,7 @@ public class Pathfinder implements Runnable{
+     /** Starts or restarts the pathfinding thread. */
+     private void start(){
+         stop();
+-        if(net.client()) return;
+-
+-        thread = new Thread(this, "Pathfinder");
+-        thread.setPriority(Thread.MIN_PRIORITY);
+-        thread.setDaemon(true);
+-        thread.start();
++        //mdb: no pathfinding thread; see pump()
+     }
+ 
+     /** Stops the pathfinding thread. */
+@@ -319,41 +323,31 @@ public class Pathfinder implements Runnable{
+         needsRefresh = true;
+     }
+ 
+-    /** Thread implementation. */
+-    @Override
+-    public void run(){
+-        while(true){
+-            if(net.client()) return;
+-            try{
+-
+-                if(state.isPlaying()){
+-                    queue.run();
+-
+-                    //each update time (not total!) no longer than maxUpdate
+-                    for(Flowfield data : threadList){
+-
+-                        //if it's dirty and there is nothing to update, begin updating once more
+-                        if(data.dirty && data.frontier.size == 0){
+-                            updateTargets(data);
+-                            data.dirty = false;
+-                        }
++    /**
++     * mdb: one iteration of the former pathfinding thread loop, run on the main thread once per frame with no time
++     * budget, so results depend only on game state.
++     */
++    public void pump(){
++        if(net.client() || !state.isPlaying()) return;
++        queue.run();
+ 
+-                        updateFrontier(data, maxUpdate);
+-                    }
+-                }
++        for(Flowfield data : threadList){
+ 
+-                try{
+-                    Thread.sleep(updateInterval);
+-                }catch(InterruptedException e){
+-                    //stop looping when interrupted externally
+-                    return;
+-                }
+-            }catch(Throwable e){
+-                e.printStackTrace();
++            //if it's dirty and there is nothing to update, begin updating once more
++            if(data.dirty && data.frontier.size == 0){
++                updateTargets(data);
++                data.dirty = false;
+             }
++
++            updateFrontier(data, -1);
+         }
+     }
+ 
++    /** Thread implementation (unused by mdb; kept so the class signature is unchanged). */
++    @Override
++    public void run(){
++    }
++
+     public Flowfield getField(Team team, int costType, int fieldType){
+         if(cache[team.id][costType][fieldType] == null){
+             Flowfield field = fieldTypes.get(fieldType).get();
+@@ -389,8 +383,8 @@ public class Pathfinder implements Runnable{
+         }
+ 
+         //if refresh rate is positive, queue a refresh
+-        if(path.refreshRate > 0 && path.refreshRate != neverRefresh && Time.timeSinceMillis(path.lastUpdateTime) > path.refreshRate && path.frontier.size == 0){
+-            path.lastUpdateTime = Time.millis();
++        if(path.refreshRate > 0 && path.refreshRate != neverRefresh && Determinism.gameMillis() - path.lastUpdateTime > path.refreshRate && path.frontier.size == 0){
++            path.lastUpdateTime = Determinism.gameMillis();
+ 
+             tmpArray.clear();
+             path.getPositions(tmpArray);
+@@ -475,7 +469,7 @@ public class Pathfinder implements Runnable{
+      * Pathfinding thread only.
+      */
+     private void registerPath(Flowfield path){
+-        path.lastUpdateTime = Time.millis();
++        path.lastUpdateTime = Determinism.gameMillis();
+         path.setup();
+ 
+         threadList.add(path);
+@@ -554,7 +548,7 @@ public class Pathfinder implements Runnable{
+         @Override
+         protected void getPositions(IntSeq out){
+             if(state.rules.randomWaveAI && team == state.rules.waveTeam){
+-                rand.setSeed(state.rules.waves ? state.wave : (int)(state.tick / (5400)) + hashCode());
++                rand.setSeed(state.rules.waves ? state.wave : (int)(state.tick / (5400)) + team.id); //mdb: was hashCode() (identity hash differs per JVM run)
+ 
+                 //maximum amount of different target flag types they will attack
+                 int max = 1;
