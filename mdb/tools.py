@@ -141,14 +141,14 @@ _DIGEST_PROPS: dict[str, Any] = {
     "tick": _i(),
     "turn": _i(),
     "wave": _i(),
-    "wave_in": _n("seconds to next wave"),
+    "wave_in_s": _n("seconds to next wave"),
     "enemies": _i(),
-    "core_hp": _n("lowest core hp fraction"),
+    "core_pct": _i("lowest core health, percent"),
     "items": _out(desc="core items"),
-    "rate": _out(desc="net change per minute since the last turn"),
+    "rate": _out(desc="net change per minute since the last wait (spending included)"),
     "me": _out(desc="your builder unit and its build queue"),
     "pending": _out(desc="queued, not yet applied actions"),
-    "left": _out(desc="remaining budgets"),
+    "left": _out(desc="remaining budgets: turns, ticks, calls_this_turn, calls_total"),
 }
 
 TOOLS: tuple[ToolDef, ...] = (
@@ -266,7 +266,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "list_buildings",
-        "Your buildings (or team=enemy). Filter by block, rect, or near+radius. detail: brief (default), full, count (totals by block). Runs of identical adjacent tiles are merged. Paginate with cursor.",
+        "Your buildings (or team=enemy). Filter by block, rect, or near+radius. detail: brief (default), full, count (totals by block). hp is a 0-1 fraction. Runs of identical adjacent tiles are merged. Paginate with cursor.",
         _obj(
             {
                 "team": _s("default: your team; enemy = wave team"),
@@ -292,7 +292,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "list_units",
-        "Units (team default: yours; team=enemy or all). Filter by type, rect, near+radius, ids. detail: brief, full, count (totals by type).",
+        "Units (team default: yours; team=enemy or all). Filter by type, rect, near+radius, ids. hp is a 0-1 fraction. detail: brief, full, count (totals by type).",
         _obj(
             {
                 "team": _s(),

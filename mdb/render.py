@@ -46,7 +46,7 @@ def _items(d: dict[str, Any], rates: dict[str, Any] | None = None) -> str:
     parts = []
     for k, v in d.items():
         r = (rates or {}).get(k)
-        parts.append(f"{k} {v}" + (f" ({r:+d}/min)" if r else ""))
+        parts.append(f"{k} {v}" + (f" ({r:+d}/min net)" if r else ""))
     return ", ".join(parts)
 
 
@@ -81,20 +81,20 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
     head = f"tick {d.get('tick')} turn {d.get('turn')} | wave {d.get('wave')}"
     if "win_wave" in d:
         head += f"/{d['win_wave']}"
-    if "wave_in" in d:
-        head += f" (next in {d['wave_in']:.0f}s)"
-    head += f" | enemies {d.get('enemies', 0)} | core {round(d.get('core_hp', 0) * 100)}%"
+    if "wave_in_s" in d:
+        head += f" (next in {d['wave_in_s']:.0f}s)"
+    head += f" | enemies {d.get('enemies', 0)} | core {d.get('core_pct', 0)}%"
     if d.get("game_over"):
         head += f" | GAME OVER winner={d.get('winner')}"
     lines.append(head)
     if "items" in d:
-        lines.append("items: " + (_items(d["items"], d.get("rate")) or "none"))
+        lines.append("items: " + (_items(d["items"], d.get("rate")) or "none") + (" (rates paused: builder active)" if d.get("rate_paused") else ""))
     me = d.get("me")
     if me:
         if me.get("dead"):
             lines.append("you: DEAD (respawns at the core)")
         else:
-            s = f"you: ({me.get('x'):g},{me.get('y'):g}) hp {round(me.get('hp', 1) * 100)}%"
+            s = f"you: ({me.get('x'):g},{me.get('y'):g}) hp {me.get('hp_pct', 100)}%"
             if me.get("moving_to"):
                 s += f" moving to ({_pt(me['moving_to'])})"
             if me.get("queue_n"):
@@ -153,7 +153,7 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
         lines.append("notes: " + d["notes"].replace("\n", " | "))
     left = d.get("left")
     if left:
-        lines.append(f"left: {left['turns']} turns, {left['ticks']} ticks, {left['calls']} calls this turn")
+        lines.append(f"left: {left['turns']} turns, {left['ticks']} ticks, {left['calls_this_turn']} calls this turn, {left['calls_total']} calls total")
     return lines
 
 

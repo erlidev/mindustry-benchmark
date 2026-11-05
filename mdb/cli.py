@@ -107,6 +107,7 @@ def cmd_episode(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     mgr = EpisodeManager(args.runs, max_active=args.max_episodes)
     svc = Service(

@@ -105,6 +105,7 @@ class Slot:
     prev_items: dict[str, int] | None = None
     prev_tick: int = 0
     rates: dict[str, int] = field(default_factory=dict)
+    rate_paused: bool = False
     sections: dict[str, str] = field(default_factory=dict)
     msg_since: int = 0
     msg_seen: set[str] = field(default_factory=set)
@@ -443,6 +444,8 @@ class Episode:
         }
         if first:
             self._log_event("joined", slot=slot.index)
+            base = self.worker.call("digest", {"slot": slot.index, "waves": 0})
+            slot.prev_items, slot.prev_tick = dict(base.get("items") or {}), int(base["tick"])
         return cap_untrusted(d)
 
     def _score_so_far(self) -> dict[str, Any]:
@@ -457,8 +460,8 @@ class Episode:
         return {
             "turns": max(0, self.t.max_turns - self.turns_done),
             "ticks": max(0, self.t.max_ticks - self.tick),
-            "calls": max(0, self.t.max_calls_per_turn - slot.turn_calls),
-            "tool_calls": max(0, self.t.max_tool_calls - slot.total_calls),
+            "calls_this_turn": max(0, self.t.max_calls_per_turn - slot.turn_calls),
+            "calls_total": max(0, self.t.max_tool_calls - slot.total_calls),
         }
 
     def _t_episode_status(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
@@ -565,7 +568,8 @@ class Episode:
                 r.pop(name)
                 r.setdefault("empty_layers", []).append(name)
                 continue
-            r[name] = {"legend": lay["legend"], "rows": rows}
+            legend, rows = _mnemonic(lay["legend"], rows, upper=(name == "ore"))
+            r[name] = {"legend": legend, "rows": rows}
         return r
 
     def _t_find_ores(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
@@ -652,6 +656,8 @@ class Episode:
             else:
                 e = {k: v for k, v in r.items() if k not in ("ok", "status")}
                 e["i"] = i
+                if e.get("reason") == "no_ore" and sum("nearest_ore" in x for x in rejected) < 3:
+                    self._hint_ore(e, a)
                 rejected.append(e)
         slot.attempted += len(actions)
         slot.rejected += len(rejected)
@@ -674,6 +680,16 @@ class Episode:
             extra["pending"] = len(slot.pending)
             raise ApiError(first.get("code", "rejected"), first.get("msg", ""), **extra)
         return cap_untrusted(out)
+
+    def _hint_ore(self, e: dict[str, Any], action: dict[str, Any]) -> None:
+        try:
+            r = self.worker.call("find_ores", {"near": {"x": action["x"], "y": action["y"]}, "limit": 1})
+            c = (r.get("clusters") or [None])[0]
+            if c:
+                e["nearest_ore"] = {"item": c["item"], "x": c["x"], "y": c["y"], "dist": c.get("dist")}
+                e["msg"] += f"; nearest ore: {c['item']} at ({c['x']},{c['y']}), see find_ores/observe_region"
+        except WorkerError:
+            pass
 
     def _single(self, slot: Slot, tool: str, action: dict[str, Any], desc: str) -> dict[str, Any]:
         return self._queue(slot, tool, [action], [desc])
@@ -862,7 +878,10 @@ class Episode:
                 "forced": forced or None,
             },
         )
-        status = self._digest(slot, full=False, events=events)
+        building = any(p.tool in BUILD_TOOLS or p.tool == "deconstruct" for p in applied) or any(
+            e.get("type") in ("built", "deconstructed") for e in events
+        )
+        status = self._digest(slot, full=False, events=events, building=building)
         if over:
             self._finish("game_over")
         elif self.turns_done >= self.t.max_turns:
@@ -919,7 +938,13 @@ class Episode:
     # ------------------------------------------------------------------ status digest
 
     def _digest(
-        self, slot: Slot, *, full: bool, events: list[dict[str, Any]] | None = None, advance: bool = True
+        self,
+        slot: Slot,
+        *,
+        full: bool,
+        events: list[dict[str, Any]] | None = None,
+        advance: bool = True,
+        building: bool = False,
     ) -> dict[str, Any]:
         p: dict[str, Any] = {"slot": slot.index, "waves": 3, "messages_since": slot.msg_since}
         d = self.worker.call("digest", p)
@@ -929,7 +954,9 @@ class Episode:
         cores = d.get("cores") or []
         self.core_hp = min((c["hp"] for c in cores), default=0.0)
         out: dict[str, Any] = {"tick": tick, "turn": self.turns_done + 1, "wave": self.wave}
-        for k in ("wave_in", "enemies", "win_wave"):
+        if "wave_in" in d:
+            out["wave_in_s"] = d["wave_in"]
+        for k in ("enemies", "win_wave"):
             if k in d:
                 out[k] = d[k]
         if d.get("waiting_for_enemies"):
@@ -939,7 +966,7 @@ class Episode:
             if "winner" in d:
                 out["winner"] = d["winner"]
                 out["won"] = d.get("won", False)
-        out["core_hp"] = self.core_hp
+        out["core_pct"] = round(self.core_hp * 100)
         items = d.get("items") or {}
         out["items"] = items
         # net item rates per minute from the delta since the previous turn's digest
@@ -950,18 +977,24 @@ class Episode:
                 r = (items.get(k, 0) - slot.prev_items.get(k, 0)) * 3600.0 / dt
                 if abs(r) >= 1:
                     rates[k] = int(round(r))
-            slot.rates = rates
+            busy = building or bool((d.get("me") or {}).get("queue_n"))
+            slot.rate_paused = busy  # spending on construction would swamp the income figure
+            slot.rates = {} if busy else rates
         if advance:
             slot.prev_items, slot.prev_tick = dict(items), tick
         if slot.rates:
             out["rate"] = slot.rates
+        elif slot.rate_paused:
+            out["rate_paused"] = "builder active (net rates would include construction spending)"
         if full:
             out["item_cap"] = d.get("item_cap")
             out["cores"] = cores
         # builder and queue
         me = d.get("me")
         if me:
-            m = {k: me[k] for k in ("x", "y", "hp", "queue_n", "carry", "moving_to", "dead") if k in me}
+            m = {k: me[k] for k in ("x", "y", "queue_n", "carry", "moving_to", "dead") if k in me}
+            if "hp" in me:
+                m["hp_pct"] = round(me["hp"] * 100)
             if me.get("queue"):
                 m["queue"] = me["queue"][: 8 if full else 4]
             out["me"] = m
@@ -1158,6 +1191,24 @@ class Episode:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def _mnemonic(legend: dict[str, str], rows: list[str], *, upper: bool) -> tuple[dict[str, str], list[str]]:
+    """Re-letter a layer's legend with letters taken from the names (ore upper case, others lower case), so the
+    same letter never means different things in the block and ore layers."""
+    used = {".", "#"}
+    mapping: dict[str, str] = {}
+    for ch, name in legend.items():
+        if ch in (".", "#"):
+            mapping[ch] = ch
+            continue
+        cands = [c for c in name.lower() if c.isalpha()] + list("0123456789")
+        pick = next((c for c in cands if (c.upper() if upper else c) not in used), "?")
+        pick = pick.upper() if upper else pick
+        used.add(pick)
+        mapping[ch] = pick
+    table = str.maketrans(mapping)
+    return {mapping[ch]: name for ch, name in legend.items()}, [row.translate(table) for row in rows]
 
 
 def _rle_decode(row: str) -> str:

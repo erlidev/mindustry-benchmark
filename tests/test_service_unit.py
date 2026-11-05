@@ -156,7 +156,7 @@ def test_all_rejected_is_error_with_hints(env):
         and r.data["error"]["code"] == "invalid_placement"
         and r.data["error"]["reason"] == "occupied"
     )
-    assert call(ep, "get_status").data["left"]["calls"] == 48
+    assert call(ep, "get_status").data["left"]["calls_this_turn"] == 48
 
 
 def test_cancel_plans_drops_pending(env):
@@ -465,3 +465,31 @@ def test_ground_zero_scenario_loads():
 def test_scenario_validation_errors(bad, msg):
     with pytest.raises(ScenarioError, match=msg):
         parse_scenario(bad)
+
+
+def test_no_ore_rejection_hints_nearest_ore(env):
+    make, _ = env
+    ep, _, _ = make()
+    call(ep, "get_briefing")
+    r = call(ep, "build", block="noore", x=1, y=1)
+    assert r.is_error and r.data["error"]["nearest_ore"] == {"item": "copper", "x": 129, "y": 49, "dist": 6}
+    assert "nearest ore: copper at (129,49)" in r.text
+
+
+def test_rates_available_on_first_wait_after_briefing(env):
+    make, _ = env
+    ep, _, _ = make()
+    call(ep, "get_briefing")
+    r = call(ep, "wait", max_ticks=600)
+    assert r.data["rate"]["copper"] == 360 and r.data["core_pct"] == 100 and r.data["me"]["hp_pct"] == 100
+
+
+def test_rates_paused_while_building(env):
+    make, _ = env
+    ep, _, _ = make()
+    call(ep, "get_briefing")
+    call(ep, "build", block="duo", x=1, y=1)
+    r = call(ep, "wait", max_ticks=600)
+    assert "rate" not in r.data and "rate_paused" in r.data and "rates paused" in r.text
+    r = call(ep, "wait", max_ticks=600)
+    assert r.data["rate"]["copper"] == 360 and "rate_paused" not in r.data
