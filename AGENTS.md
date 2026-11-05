@@ -60,10 +60,19 @@ find the spec is wrong about engine behaviour, note it there with evidence rathe
 
 ## Common commands
 
-(Keep this section updated as tooling lands.)
-
 ```bash
-source engine/scripts/env.sh          # JDK 17 on PATH
-engine/scripts/bootstrap.sh           # JDK + clone + patch + build engine and worker
-uv run pytest                         # Python tests
+engine/scripts/bootstrap.sh                 # everything below, end to end (idempotent; ~5 min cold, ~10 s warm)
+engine/scripts/bootstrap-jdk.sh             # Temurin JDK 17 -> .tools/jdk-17 (checksum verified)
+source engine/scripts/env.sh                # JDK 17 + GRADLE_USER_HOME=.tools/gradle-home on PATH
+engine/scripts/fetch-engine.sh              # clone Mindustry (pinned commit) -> third_party/mindustry, Arc -> third_party/arc
+python3 engine/patches/apply.py             # reset engine tree to pinned commit + apply engine/patches/*.patch
+python3 engine/patches/apply.py capture 0010-name   # save uncommitted edits in the engine tree as a patch
+engine/scripts/build-engine.sh              # patches + server jar + assets -> engine/dist/ (MDB_OFFLINE=1, MDB_LOCAL_ARC=1)
+(cd worker && ./gradlew --offline build)    # worker jar -> worker/build/libs/mdb-worker.jar
+uv sync                                     # Python env
+uv run pytest                               # Python tests (worker smoke tests skip if the engine is not built)
+uv run ruff check . && uv run ruff format . # lint / format
+uv run engine/scripts/measure_worker.py [map]   # boot / load / ticks-per-sec / RSS / snapshot numbers
 ```
+
+Worker protocol, process model and error codes: `docs/worker-rpc.md`. Python client: `mdb/worker_client.py`.
