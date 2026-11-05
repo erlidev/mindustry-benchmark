@@ -181,6 +181,16 @@ def cmd_mcp_stdio(args: argparse.Namespace) -> int:
             async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
                 return await upstream.call_tool(params.name, dict(params.arguments or {}))
 
+            async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
+                return types.ListResourcesResult(resources=(await upstream.list_resources()).resources)
+
+            async def on_list_resource_templates(ctx: Any, params: Any) -> types.ListResourceTemplatesResult:
+                tmpl = (await upstream.list_resource_templates()).resource_templates
+                return types.ListResourceTemplatesResult(resource_templates=tmpl)
+
+            async def on_read_resource(ctx: Any, params: types.ReadResourceRequestParams) -> Any:
+                return types.ReadResourceResult(contents=(await upstream.read_resource(params.uri)).contents)
+
             init = upstream.initialize_result if hasattr(upstream, "initialize_result") else None
             instr = getattr(init, "instructions", None)
             server = Server(
@@ -188,6 +198,9 @@ def cmd_mcp_stdio(args: argparse.Namespace) -> int:
                 instructions=instr,
                 on_list_tools=on_list_tools,
                 on_call_tool=on_call_tool,
+                on_list_resources=on_list_resources,
+                on_list_resource_templates=on_list_resource_templates,
+                on_read_resource=on_read_resource,
             )
             async with stdio_server() as (r, w):
                 await server.run(r, w, server.create_initialization_options())

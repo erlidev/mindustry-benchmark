@@ -64,43 +64,40 @@ def _obj(
 
 
 # A tile point is accepted as {x, y} or [x, y].
-POINT = {"description": "tile {x,y} or [x,y]"}
-ROT = _i("0=+x (east), 1=+y (north), 2=-x, 3=-y", minimum=0, maximum=3)
-X = _i("tile x")
-Y = _i("tile y")
-CONFIG = {
-    "description": "Block config: item/liquid/unit name, bool, {x,y} target, list of {x,y}, or null to clear"
-}
-UNITS = _arr(_i(), "unit ids (from list_units)", minItems=1)
+POINT = {"description": "{x,y} or [x,y]"}
+ROT = _i("0=+x 1=+y 2=-x 3=-y", minimum=0, maximum=3)
+X = _i()
+Y = _i()
+CONFIG = {"description": "item/liquid/unit name, bool, {x,y}, [{x,y}] or null (clear)"}
+UNITS = _arr(_i(), "unit ids", minItems=1)
 
 UNTIL = _obj(
     {
-        "core_damaged": _b("a core lost health"),
+        "core_damaged": _b(),
         "building_destroyed": _b(),
         "building_damaged": {
-            "description": "true (any hit) or hp fraction 0-1: a building was hit and is now below it",
+            "description": "true, or hp fraction 0-1",
             "oneOf": [_b(), _n()],
         },
         "unit_lost": _b(),
         "enemy_near": _obj(
             {"x": _n(), "y": _n(), "radius": _n()},
             ["x", "y", "radius"],
-            "enemy unit within radius tiles of (x,y)",
         ),
         "wave_spawned": _b(),
-        "wave_in": _n("seconds: the wave countdown crosses below this"),
-        "build_queue_empty": _b("your builder finished its queue"),
+        "wave_in": _n("seconds"),
+        "build_queue_empty": _b(),
         "item_at_least": _obj({"item": _s(), "amount": _i()}, ["item", "amount"]),
-        "power_balance_below": _n("power/s: some graph's balance falls below this"),
+        "power_balance_below": _n("power/s"),
         "objective_completed": _b(),
         "team_message": _b(),
     },
-    desc="Stop early when any of these fires (never before the minimum advance). Game over and core destroyed always stop.",
+    desc="stop early when one fires",
 )
 
 PLAN = _obj(
     {
-        "block": _s("block name, e.g. duo, mechanical-drill, conveyor"),
+        "block": _s("e.g. duo"),
         "x": X,
         "y": Y,
         "rotation": ROT,
@@ -132,8 +129,6 @@ _ACTION_OUT = _out(
     {
         "queued": _i("actions accepted"),
         "ids": _s("pending ids, e.g. p3-p9"),
-        "rejected": _arr(_out(), "refused now, with fix hints"),
-        "pending": _i(),
     },
 )
 
@@ -141,55 +136,54 @@ _DIGEST_PROPS: dict[str, Any] = {
     "tick": _i(),
     "turn": _i(),
     "wave": _i(),
-    "wave_in_s": _n("seconds to next wave"),
+    "wave_in_s": _n(),
     "enemies": _i(),
-    "core_pct": _i("lowest core health, percent"),
-    "items": _out(desc="core items"),
-    "rate": _out(desc="net change per minute since the last wait (spending included)"),
-    "me": _out(desc="your builder unit and its build queue"),
-    "pending": _out(desc="queued, not yet applied actions"),
-    "left": _out(desc="remaining budgets: turns, ticks, calls_this_turn, calls_total"),
+    "core_pct": _i(),
+    "items": _out(),
+    "rate": _out(),
+    "me": _out(),
+    "pending": _out(),
+    "left": _out(),
 }
 
 TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- session
     ToolDef(
         "server_info",
-        "Engine version, commit, content hash, benchmark revision and API limits.",
+        "Engine version, commit, content hash, benchmark revision, API limits.",
         _obj(),
-        _out({"engine": _out(), "benchmark_revision": _s(), "content_hash": _s()}),
+        _out(),
         "session",
         free=True,
     ),
     ToolDef(
         "get_briefing",
-        "Scenario briefing: objective, win/loss, rules, budgets, your team. Call this first; the game is paused until you do.",
+        "Scenario, objective, win/loss, rules, budgets, your team. Call first; the game stays paused until you do.",
         _obj(),
-        _out({"scenario": _s(), "objective": _s(), "budgets": _out()}),
+        _out(),
         "session",
         free=True,
     ),
     ToolDef(
         "episode_status",
-        "Phase, tick, turn, remaining budgets and score so far.",
+        "Phase, tick, turn, remaining budgets, score so far.",
         _obj(),
-        _out({"phase": _s(), "tick": _i(), "turn": _i(), "left": _out()}),
+        _out({"phase": _s(), "tick": _i(), "turn": _i()}),
         "session",
         free=True,
     ),
     ToolDef(
         "resign",
-        "End your participation. In a single-slot episode this ends the episode and scores it.",
+        "End your participation (single-slot: ends and scores the episode).",
         _obj(),
-        _out({"finished": _b()}),
+        _out(),
         "session",
         free=True,
     ),
     # ---------------------------------------------------------------- wait / status
     ToolDef(
         "wait",
-        "Advance the game up to max_ticks (60 ticks = 1 s). Queued actions are applied first. Stops early when an `until` condition fires, "
-        "but not before the minimum advance (30 ticks + 5 per action call this turn). Returns events, dropped actions and a status digest.",
+        "Advance up to max_ticks (60 = 1 s; default 300, max 3600), applying queued actions first. Stops early on an `until` condition, never before the minimum advance (30 ticks + 5 per action call this turn). Returns events, dropped actions and a digest.",
         _obj(
             {
                 "max_ticks": _i("default 300, at most 3600", minimum=1),
@@ -210,8 +204,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "get_status",
-        "Status digest now: tick, wave and countdown, enemies, core hp, items with net/min rates, your builder, pending actions, budgets. "
-        "full=true adds next waves, power, units, cores, objectives.",
+        "Digest now: tick, wave and countdown, enemies, core hp, items with net/min, your builder, pending, budgets. full=true adds waves, power, units, cores, objectives.",
         _obj({"full": _b()}),
         _out(_DIGEST_PROPS),
         "status",
@@ -219,15 +212,14 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- observation
     ToolDef(
         "get_map_info",
-        "Map size, name, spawn points, cores, playable area (building outside it fails as `darkness`).",
+        "Map size, spawns, cores, playable area (outside it, building fails as `darkness`).",
         _obj(),
-        _out({"width": _i(), "height": _i(), "spawns": _arr(_out()), "cores": _arr(_out())}),
+        _out(),
         "observe",
     ),
     ToolDef(
         "observe_region",
-        "Tile grid, max 64x64. Rows run from the top (highest y) down; columns from x. Each layer has a legend; `.` is empty. "
-        "Layers: block (buildings; # = rock wall), ore, floor, team.",
+        "Tile grid, max 64x64, top row = highest y. Layers: block (# = rock), ore, floor, team; each has a legend, `.` = empty.",
         _obj(
             {
                 "x": _i("left tile"),
@@ -238,16 +230,7 @@ TOOLS: tuple[ToolDef, ...] = (
             },
             ["x", "y", "w", "h"],
         ),
-        _out(
-            {
-                "x": _i(),
-                "y": _i(),
-                "w": _i(),
-                "h": _i(),
-                "block": _out(desc="{legend, rows}"),
-                "ore": _out(desc="{legend, rows}"),
-            }
-        ),
+        _out(),
         "observe",
     ),
     ToolDef(
@@ -261,12 +244,12 @@ TOOLS: tuple[ToolDef, ...] = (
                 "limit": _i("default 12"),
             }
         ),
-        _out({"clusters": _arr(_out())}),
+        _out(),
         "observe",
     ),
     ToolDef(
         "list_buildings",
-        "Your buildings (or team=enemy). Filter by block, rect, or near+radius. detail: brief (default), full, count (totals by block). hp is a 0-1 fraction. Runs of identical adjacent tiles are merged. Paginate with cursor.",
+        "Your buildings (team=enemy for the wave team). Filter by block, rect, near+radius, status. detail: brief (default), full, count (totals by block). hp is a 0-1 fraction; identical adjacent tiles are merged into runs. Page with cursor.",
         _obj(
             {
                 "team": _s("default: your team; enemy = wave team"),
@@ -280,19 +263,19 @@ TOOLS: tuple[ToolDef, ...] = (
                 "cursor": _i("from `next` of the previous page"),
             }
         ),
-        _out({"total": _i(), "buildings": _arr(_out()), "runs": _arr(_out()), "next": _i()}),
+        _out({"total": _i(), "next": _i()}),
         "observe",
     ),
     ToolDef(
         "inspect",
-        "One tile or building in full (floor, ore, block, items, power, config, sense values), or a unit by id.",
+        "One tile or building in full (floor, ore, block, items, power, config), or a unit by id.",
         _obj({"x": X, "y": Y, "unit": _i("unit id instead of x,y")}),
         _out(),
         "observe",
     ),
     ToolDef(
         "list_units",
-        "Units (team default: yours; team=enemy or all). Filter by type, rect, near+radius, ids. hp is a 0-1 fraction. detail: brief, full, count (totals by type).",
+        "Units (team default yours; enemy or all). Filter by type, rect, near+radius, ids. detail: brief, full, count. hp is a 0-1 fraction.",
         _obj(
             {
                 "team": _s(),
@@ -306,34 +289,34 @@ TOOLS: tuple[ToolDef, ...] = (
                 "cursor": _i(),
             }
         ),
-        _out({"total": _i(), "units": _arr(_out()), "next": _i()}),
+        _out({"total": _i(), "next": _i()}),
         "observe",
     ),
     ToolDef(
         "power_graphs",
         "Power networks: producers, consumers, batteries, balance and satisfaction per second.",
         _obj({"detail": _s(enum=["brief", "full"])}),
-        _out({"graphs": _arr(_out())}),
+        _out(),
         "observe",
     ),
     ToolDef(
         "wave_info",
-        "Upcoming waves: countdown, enemy groups per wave, ground or air, spawn points.",
+        "Upcoming waves: countdown, enemy groups, ground or air, spawn points.",
         _obj({"n": _i("waves to show, default 3")}),
-        _out({"current_wave": _i(), "waves": _arr(_out())}),
+        _out(),
         "observe",
     ),
     ToolDef(
         "minimap",
-        "PNG overview of the whole map (1 px per tile, north up, buildings in team colours, units on top).",
+        "PNG overview of the whole map (1 px per tile, north up).",
         _obj({"scale": _i("1-4, default 1", minimum=1, maximum=4)}),
-        _out({"width": _i(), "height": _i()}),
+        _out(),
         "observe",
     ),
     # ---------------------------------------------------------------- actions
     ToolDef(
         "move_unit",
-        "Move your builder toward (x, y) tiles. Building and item transfer need you within about 27 tiles of the target. Queued; applied at the next wait.",
+        "Move your builder toward (x, y). Building and item transfer need you within ~27 tiles. Applied at the next wait.",
         _obj({"x": _n(), "y": _n()}, ["x", "y"]),
         _ACTION_OUT,
         "action",
@@ -341,11 +324,10 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "build",
-        "Queue blocks to build: plans [{block,x,y,rotation?,config?}] (or a single block,x,y). Multi-tile blocks are addressed by origin tile "
-        "(2x2: x,y is the bottom-left). Validated now, applied at the next wait; the builder then constructs them over game time.",
+        "Queue blocks: plans [{block,x,y,rotation?,config?}] or one block,x,y. Multi-tile blocks use their origin tile (2x2: bottom-left). Validated now, applied at the next wait; the builder then constructs over game time.",
         _obj(
             {
-                "plans": _arr(PLAN, "up to 64"),
+                "plans": _arr(PLAN, "max 64"),
                 "block": _s("single-plan shorthand"),
                 "x": X,
                 "y": Y,
@@ -359,7 +341,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "build_line",
-        "Queue a straight line of one block (conveyors, walls...). Rotation defaults to the line direction. Conveyors auto-bridge short obstacles.",
+        "Queue a straight line of one block (conveyors, walls...). Rotation defaults to the line direction; conveyors auto-bridge short obstacles.",
         _obj(
             {
                 "block": _s(),
@@ -385,7 +367,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "deconstruct",
-        "Queue removal of buildings at (x,y) or the rectangle (x,y)-(x2,y2). Refunds part of the cost.",
+        "Queue removal of the building at (x,y) or in the rectangle (x,y)-(x2,y2); refunds part of the cost.",
         _obj({"x": X, "y": Y, "x2": _i(), "y2": _i()}, ["x", "y"]),
         _ACTION_OUT,
         "action",
@@ -393,7 +375,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "cancel_plans",
-        "Cancel build plans in the rectangle (x,y)-(x2,y2), or all of them: pending ones are dropped now, plans already in the builder's queue at the next wait.",
+        "Cancel build plans in the rectangle (x,y)-(x2,y2), or all: pending ones now, the builder's queue at the next wait.",
         _obj({"x": X, "y": Y, "x2": _i(), "y2": _i()}),
         _ACTION_OUT,
         "action",
@@ -409,7 +391,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "configure",
-        "Set a building's config: sorter/unloader item, power node links (list of {x,y} replaces all), bridge target {x,y} or null, unit factory plan, switch bool, message text. Processors: use write_processor.",
+        "Set a building's config: sorter/unloader item, power node links (list replaces all), bridge target or null, unit factory plan, switch bool, message text. Processors: write_processor.",
         _obj({"x": X, "y": Y, "value": CONFIG}, ["x", "y", "value"]),
         _ACTION_OUT,
         "action",
@@ -417,7 +399,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "command_units",
-        "Order your commandable units (ids from list_units). command: move, repair, rebuild, assist, mine...; target {x,y}, {unit:id} or {build:{x,y}}.",
+        "Order commandable units (ids from list_units). command: move, repair, rebuild, assist, mine...; target {x,y}, {unit:id} or {build:{x,y}}.",
         _obj(
             {
                 "units": UNITS,
@@ -433,7 +415,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "set_stance",
-        "Set a stance on units: stop, holdfire, pursuetarget, patrol, ram, boost, holdposition, mineauto, or an item name (mine that item).",
+        "Set a unit stance: stop, holdfire, pursuetarget, patrol, ram, boost, holdposition, mineauto, or an item name (mine it).",
         _obj({"units": UNITS, "stance": _s(), "enable": _b("default true")}, ["units", "stance"]),
         _ACTION_OUT,
         "action",
@@ -441,7 +423,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "transfer_items",
-        "Move items between your builder and a building within range: mode take (building -> unit; needs item, amount) or give (unit -> building, deposits what you carry).",
+        "Move items between your builder and a building in range: mode take (needs item, amount) or give (deposits what you carry).",
         _obj({"x": X, "y": Y, "mode": _s(enum=["take", "give"]), "item": _s(), "amount": _i()}, ["x", "y"]),
         _ACTION_OUT,
         "action",
@@ -449,7 +431,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "team_chat",
-        "Post a team chat message (max 150 chars). Shows up in team messages.",
+        "Post a team chat message (max 150 chars).",
         _obj({"text": _s()}, ["text"]),
         _ACTION_OUT,
         "action",
@@ -466,7 +448,7 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- mlog
     ToolDef(
         "write_processor",
-        "Install mlog code into your processor at (x,y) (validated first; line-numbered errors). links: optional [{x,y}] replaces its links. Applied at the next wait; resets its variables.",
+        "Install mlog code into the processor at (x,y): validated first (line-numbered errors), applied at the next wait, resets its variables. links replaces its links.",
         _obj(
             {"x": X, "y": Y, "code": _s("mlog source, one instruction per line"), "links": _arr(POINT)},
             ["x", "y", "code"],
@@ -477,7 +459,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "link_processor",
-        "Add or remove processor links to buildings (same team, in range). add/remove: lists of {x,y}.",
+        "Add or remove processor links to same-team buildings in range.",
         _obj({"x": X, "y": Y, "add": _arr(POINT), "remove": _arr(POINT)}, ["x", "y"]),
         _ACTION_OUT,
         "mlog",
@@ -485,35 +467,33 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "read_processor",
-        "Processor state now: counter, bound unit, non-constant variables, text buffer, code.",
+        "Processor state now: counter, bound unit, variables, text buffer, code.",
         _obj({"x": X, "y": Y}, ["x", "y"]),
         _out(),
         "mlog",
     ),
     ToolDef(
         "validate_mlog",
-        "Parse and lint mlog code with line numbers; no game effect, no tick cost.",
+        "Lint mlog code with line numbers; no game effect, no tick cost.",
         _obj({"code": _s()}, ["code"]),
-        _out(
-            {"ok": _b(), "errors": _arr(_out()), "warnings": _arr(_out()), "statements": _i(), "bytes": _i()}
-        ),
+        _out({"ok": _b(), "errors": _arr(_out())}),
         "mlog",
         free=True,
     ),
     ToolDef(
         "mlog_reference",
-        "Syntax of one mlog instruction, or the list of all 28 available to normal processors.",
+        "Syntax of one mlog instruction, or all 28 available to normal processors.",
         _obj({"instruction": _s()}),
-        _out({"instructions": _arr(_out())}),
+        _out(),
         "mlog",
         free=True,
     ),
     # ---------------------------------------------------------------- notes / manual
     ToolDef(
         "notes_read",
-        "Read your 8 KB scratchpad (also shown in status digests).",
+        "Read your 8 KB scratchpad (also shown in digests).",
         _obj(),
-        _out({"notes": _s(), "bytes": _i()}),
+        _out(),
         "notes",
         free=True,
     ),
@@ -521,15 +501,15 @@ TOOLS: tuple[ToolDef, ...] = (
         "notes_write",
         "Replace (or append to) your 8 KB scratchpad. Survives context loss; keep plans and coordinates here.",
         _obj({"text": _s(), "append": _b()}, ["text"]),
-        _out({"bytes": _i()}),
+        _out(),
         "notes",
         free=True,
     ),
     ToolDef(
         "api_manual",
-        "How this API works. topic: overview, timing, observation, actions, mlog, errors, scoring. No topic lists them.",
+        "How this API works. topic: overview, timing, observation, actions, mlog, errors, scoring; none lists them.",
         _obj({"topic": _s()}),
-        _out({"topic": _s(), "text": _s()}),
+        _out(),
         "reference",
         free=True,
     ),
@@ -544,6 +524,82 @@ TOOLS: tuple[ToolDef, ...] = (
 )
 
 TOOL_BY_NAME = {t.name: t for t in TOOLS}
+
+
+# ---------------------------------------------------------------- wire form (what tools/list sends)
+# The full schemas above are what the service validates arguments against (strict, additionalProperties false). The
+# copies listed to agents are stripped of everything that costs context without helping a model: closed-object markers,
+# empty property lists and, for output schemas, descriptions (the text rendering already explains the result).
+
+
+def _strip(node: Any, descriptions: bool) -> Any:
+    if isinstance(node, list):
+        return [_strip(x, descriptions) for x in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, Any] = {}
+    for k, v in node.items():
+        if k == "additionalProperties" and v in (False, True):
+            continue
+        if k == "properties" and not v:
+            continue
+        if k in ("minimum", "maximum", "minItems"):
+            continue  # still enforced by the service's validator
+        if k == "description" and not descriptions and isinstance(v, str):
+            continue
+        if k == "items" and not descriptions and v == {"type": "object"}:
+            continue  # output arrays of loose objects: {"type": "array"} says enough
+        # property names are not keywords: recurse into their values only
+        out[k] = (
+            {n: _strip(sub, descriptions) for n, sub in v.items()}
+            if k == "properties"
+            else _strip(v, descriptions)
+        )
+    return out
+
+
+def wire_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    return _strip(schema, True)
+
+
+def wire_output_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    return _strip(schema, False)
+
+
+# MCP tool annotations (spec 2025-06-18+). Defaults are readOnly=false, destructive=true, idempotent=false, openWorld=true,
+# so only deviations are listed (openWorldHint=false is omitted too: it costs ~190 tokens over 37 tools and no client acts on it).
+_READ_ONLY = frozenset(
+    {
+        "server_info", "episode_status", "get_status", "get_map_info", "observe_region", "find_ores", "list_buildings",
+        "inspect", "list_units", "power_graphs", "wave_info", "minimap", "read_processor", "validate_mlog",
+        "mlog_reference", "notes_read", "api_manual", "lookup",
+    }
+)  # fmt: skip
+_DESTRUCTIVE = frozenset({"resign", "deconstruct", "notes_write"})
+_IDEMPOTENT = frozenset(
+    {
+        "get_briefing",
+        "move_unit",
+        "configure",
+        "set_stance",
+        "write_processor",
+        "link_processor",
+        "cancel_plans",
+    }
+)
+
+
+def annotations_for(name: str) -> dict[str, bool]:
+    a: dict[str, bool] = {}
+    if name in _READ_ONLY:
+        a["readOnlyHint"] = True
+    else:
+        if name not in _DESTRUCTIVE:
+            a["destructiveHint"] = False
+        if name in _IDEMPOTENT:
+            a["idempotentHint"] = True
+    return a
+
 
 # Tools usable before get_briefing (everything else answers `briefing_required`).
 PRE_JOIN_OK = frozenset(

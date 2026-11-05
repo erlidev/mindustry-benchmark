@@ -20,7 +20,9 @@ from typing import Any
 import anyio
 import mcp_types as types
 import uvicorn
+from mcp.server.caching import CacheHint
 from mcp.server.lowlevel.server import Server
+from mcp.shared.exceptions import MCPError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -28,8 +30,9 @@ from starlette.routing import Route
 
 from .api_types import ApiError, ToolResult
 from .manager import EpisodeManager
+from .mcp_resources import TEMPLATES, fixed_resources, resolve
 from .scenario import ScenarioError, list_scenarios
-from .tools import TOOLS
+from .tools import TOOLS, annotations_for, wire_input_schema, wire_output_schema
 
 log = logging.getLogger("mdb.server")
 
@@ -60,20 +63,82 @@ def to_mcp_result(res: ToolResult) -> types.CallToolResult:
     return types.CallToolResult(content=content, structured_content=res.data, is_error=res.is_error)
 
 
-def build_mcp_server(manager: EpisodeManager) -> Server:
-    tools = [
+def mcp_tools() -> list[types.Tool]:
+    """The tool list as sent on the wire: compact schemas plus annotations (see ``mdb.tools.wire_*``)."""
+    return [
         types.Tool(
-            name=t.name, description=t.description, input_schema=t.input_schema, output_schema=t.output_schema
+            name=t.name,
+            description=t.description,
+            input_schema=wire_input_schema(t.input_schema),
+            output_schema=wire_output_schema(t.output_schema),
+            annotations=types.ToolAnnotations(**{_SNAKE[k]: v for k, v in annotations_for(t.name).items()}),
         )
         for t in TOOLS
     ]
 
+
+_SNAKE = {
+    "readOnlyHint": "read_only_hint",
+    "destructiveHint": "destructive_hint",
+    "idempotentHint": "idempotent_hint",
+    "openWorldHint": "open_world_hint",
+}
+# Reference material never changes during an episode: let revision-2026-07-28 clients cache the listings for an hour.
+_CACHE = CacheHint(ttl_ms=3_600_000, scope="private")
+
+
+def build_mcp_server(manager: EpisodeManager) -> Server:
+    tools = mcp_tools()
+    fixed = fixed_resources()
+    resources = [
+        types.Resource(uri=u, name=n, description=d, mime_type="text/plain") for u, n, d, _t, _a in fixed
+    ]
+    templates = [
+        types.ResourceTemplate(
+            uri_template=f"{t.scheme_path}{{{t.arg}}}",
+            name=t.tool,
+            description=t.description,
+            mime_type="text/plain",
+        )
+        for t in TEMPLATES
+    ]
+
+    def slot_token(ctx: Any) -> str | None:
+        req = ctx.request
+        return bearer(req.headers) if req is not None else None
+
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=tools)
 
+    async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
+        return types.ListResourcesResult(resources=resources)
+
+    async def on_list_resource_templates(ctx: Any, params: Any) -> types.ListResourceTemplatesResult:
+        return types.ListResourceTemplatesResult(resource_templates=templates)
+
+    async def on_read_resource(ctx: Any, params: types.ReadResourceRequestParams) -> types.ReadResourceResult:
+        target = resolve(params.uri)
+        token = slot_token(ctx)
+        if target is None:
+            raise MCPError(
+                types.INVALID_PARAMS,
+                f"unknown resource {params.uri}; list resources or use the tool equivalent",
+            )
+        if not token:
+            raise MCPError(types.INVALID_PARAMS, "missing Authorization: Bearer <slot token>")
+        tool, args = target
+        try:
+            res = await anyio.to_thread.run_sync(manager.call, token, tool, args)
+        except ApiError as e:
+            from .render import render_error
+
+            raise MCPError(types.INVALID_PARAMS, render_error(e)) from None
+        return types.ReadResourceResult(
+            contents=[types.TextResourceContents(uri=params.uri, mime_type="text/plain", text=res.text)]
+        )
+
     async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
-        req = ctx.request
-        token = bearer(req.headers) if req is not None else None
+        token = slot_token(ctx)
         if not token:
             return to_mcp_result(_err("unauthorized", "missing Authorization: Bearer <slot token>"))
         try:
@@ -89,9 +154,19 @@ def build_mcp_server(manager: EpisodeManager) -> Server:
     return Server(
         "mindustry-benchmark",
         version="1.0",
+        title="Mindustry benchmark",
         instructions=INSTRUCTIONS,
+        cache_hints={
+            "tools/list": _CACHE,
+            "resources/list": _CACHE,
+            "resources/templates/list": _CACHE,
+            "resources/read": _CACHE,
+        },
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
+        on_list_resources=on_list_resources,
+        on_list_resource_templates=on_list_resource_templates,
+        on_read_resource=on_read_resource,
     )
 
 
