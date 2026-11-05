@@ -9,3 +9,6 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 worker/build/
+engine/dist/
+worker/.gradle/
+uv.lock.bak
