@@ -52,6 +52,8 @@ public class Actions{
         boolean strictRange, checkResources = true;
         float ux, uy;
         final ObjectIntMap<Item> reserved = new ObjectIntMap<>();
+        /** Footprint tile -> plan (block + origin) claimed by earlier actions of this batch. */
+        final IntMap<BuildPlan> claimed = new IntMap<>();
         Jval warnings;
 
         Ctx(Slot slot, boolean apply){
@@ -270,8 +272,20 @@ public class Actions{
         if(r != null){
             return new ActionError("invalid_placement", r.message).with("reason", r.reason).with("block", b.name).with("x", x).with("y", y);
         }
+        // Earlier actions of this batch have queued plans that are not built yet, so the world cannot show the clash.
+        int off = -(b.size - 1) / 2;
+        for(int dx = 0; dx < b.size; dx++){
+            for(int dy = 0; dy < b.size; dy++){
+                BuildPlan other = c.claimed.get(Point2.pack(x + off + dx, y + off + dy));
+                if(other != null && !(other.block == b && other.x == x && other.y == y && other.rotation == b.planRotation(rot))){
+                    return new ActionError("invalid_placement", "overlaps the " + other.block.name + " plan at (" + other.x + "," + other.y + ") queued earlier in this batch")
+                        .with("reason", "plan_overlap").with("block", b.name).with("x", x).with("y", y);
+                }
+            }
+        }
         boolean infinite = state.rules.infiniteResources || c.team().rules().infiniteResources;
-        if(c.checkResources && !infinite){
+        boolean charge = c.checkResources && !infinite;
+        if(charge){
             CoreBuild core = c.team().core();
             if(core == null) return new ActionError("insufficient_resources", "team has no core to take resources from");
             Jval need = Jval.newObject(), missing = Jval.newObject();
@@ -290,21 +304,25 @@ public class Actions{
                 return new ActionError("insufficient_resources", b.name + " costs " + costString(need) + "; missing " + costString(missing))
                     .with("need", need).with("missing", missing);
             }
-            if(reserve){
-                for(ItemStack s : b.requirements) c.reserved.increment(s.item, 0, Math.round(s.amount * state.rules.buildCostMultiplier));
-            }
         }
         // range
         float range = state.rules.infiniteResources ? Float.MAX_VALUE : (c.unit() != null ? c.unit().type.buildRange : buildingRange);
         float wx = x * tilesize + b.offset, wy = y * tilesize + b.offset;
         float dst = Mathf.dst(c.ux, c.uy, wx, wy);
+        String rangeWarning = null;
         if(dst > range){
             String msg = "(" + x + "," + y + ") is " + Mathf.round(dst / tilesize) + " tiles from the builder unit; build range is " + Mathf.round(range / tilesize)
                 + " tiles. Use move_unit first (plans out of range wait in the queue until the unit is near)";
             if(c.strictRange){
                 return new ActionError("out_of_range", msg).with("distance", Mathf.round(dst / tilesize)).with("range", Mathf.round(range / tilesize));
             }
-            c.warn("out_of_range", msg);
+            rangeWarning = msg;
+        }
+        if(reserve){
+            if(charge) for(ItemStack s : b.requirements) c.reserved.increment(s.item, 0, Math.round(s.amount * state.rules.buildCostMultiplier));
+            BuildPlan claim = new BuildPlan(x, y, rot, b);
+            for(int dx = 0; dx < b.size; dx++) for(int dy = 0; dy < b.size; dy++) c.claimed.put(Point2.pack(x + off + dx, y + off + dy), claim);
+            if(rangeWarning != null) c.warn("out_of_range", rangeWarning);
         }
         return null;
     }

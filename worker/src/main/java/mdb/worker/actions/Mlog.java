@@ -109,7 +109,8 @@ public final class Mlog{
         ObjectIntMap<String> counts = new ObjectIntMap<>();
         for(Building b : targets){
             String base = mindustry.world.blocks.logic.LogicBlock.getLinkName(b.block);
-            int n = counts.increment(base, 0, 1);
+            int n = counts.get(base, 0) + 1;
+            counts.put(base, n);
             out.add(new LogicLink(b.tileX() - originX, b.tileY() - originY, base + n, true));
         }
         return out;

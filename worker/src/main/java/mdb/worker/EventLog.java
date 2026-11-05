@@ -43,6 +43,8 @@ public final class EventLog{
     /** hp fraction of the most damaged building hit this tick (1 when none). */
     public static float worstDamagedFraction = 1f;
     public static Team winner;
+    /** Winner of the last game over (persists across steps; cleared when the world is replaced). */
+    public static Team lastWinner;
     public static boolean gameOverSeen;
 
     private static final IntFloatMap coreHealth = new IntFloatMap();
@@ -100,6 +102,7 @@ public final class EventLog{
             singles.add(Jx.obj("type", "wave_spawned", "tick", (long)state.tick, "wave", state.wave, "enemies", state.enemies));
         });
         Events.on(GameOverEvent.class, e -> {
+            lastWinner = e.winner;
             if(!active) return;
             gameOverSeen = true;
             winner = e.winner;

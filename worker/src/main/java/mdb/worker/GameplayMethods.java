@@ -27,10 +27,13 @@ public final class GameplayMethods{
     public static void worldReplaced(){
         players.reset();
         messages.clear();
+        EventLog.lastWinner = null;
     }
 
     public static void register(Rpc rpc, Engine engine){
         engine.beforeTick = players::beforeTick;
+        EventLog.install();
+        mdb.worker.observe.QueryMethods.register(rpc, engine);
 
         rpc.register("add_player", p -> {
             engine.requireGame();
@@ -50,6 +53,16 @@ public final class GameplayMethods{
 
         rpc.register("validate_actions", p -> runActions(engine, p, false));
         rpc.register("apply_actions", p -> runActions(engine, p, true));
+
+        if(Boolean.getBoolean("mdb.debug.rpc")){
+            // TEST-ONLY (same switch as DebugMethods): kill a slot's unit to exercise respawn.
+            rpc.register("debug_kill_player", p -> {
+                engine.requireGame();
+                Slot s = players.require((int)p.integer("slot", 0));
+                if(s.player.unit() != null) s.player.unit().kill();
+                return Jx.obj("killed", true);
+            });
+        }
 
         rpc.register("validate_mlog", p -> {
             String code = p.requireStr("code");

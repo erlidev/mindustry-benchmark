@@ -51,7 +51,9 @@ public final class PlaceCheck{
             return new Result("same_floor", "tile already has this floor");
         }
         if(!type.ignoreBuildDarkness && world.getDarkness(x, y) >= 3){
-            return new Result("darkness", "tile is in map darkness");
+            return new Result("darkness", "tile is inside solid rock or outside the playable area" + (state.rules.limitMapArea
+                ? " (x " + state.rules.limitX + ".." + (state.rules.limitX + state.rules.limitWidth - 1) + ", y " + state.rules.limitY + ".." + (state.rules.limitY + state.rules.limitHeight - 1) + ")"
+                : " (map darkness)"));
         }
         if(!type.requiresWater && !Build.contactsShallows(tile.x, tile.y, type) && !type.placeableLiquid){
             return new Result("deep_water", "needs adjacent shallow ground");

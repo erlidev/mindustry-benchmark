@@ -1,6 +1,7 @@
 package mdb.worker.net;
 
 import arc.*;
+import arc.math.*;
 import arc.math.geom.*;
 import arc.struct.*;
 import arc.util.*;
@@ -136,7 +137,11 @@ public class PlayerManager{
         return slot;
     }
 
-    /** Called once before every tick: drives move_unit targets (the unit moves at its normal speed). */
+    /**
+     * Called once before every tick: drives move_unit targets. A remote player's unit is not moved by its velocity on the
+     * server; {@code NetServer.clientSnapshot} applies the position the client reports (core/NetServer.java:846-875).
+     * The slot plays the client: it reports a position one step (the unit's normal speed) closer to the target.
+     */
     public void beforeTick(){
         if(slots.isEmpty()) return;
         for(Slot s : slots.values()){
@@ -147,12 +152,23 @@ public class PlayerManager{
                 continue;
             }
             float dst = u.dst(s.moveTarget);
-            if(dst < 2f){
+            float step = Math.min(u.speed(), dst);
+            if(step <= 0.001f){
                 s.moving = false;
                 continue;
             }
-            tmp.set(s.moveTarget).sub(u.x, u.y).setLength(Math.min(u.speed(), dst / 4f + 0.05f));
-            u.movePref(tmp);
+            tmp.set(s.moveTarget).sub(u.x, u.y).setLength(step);
+            if(u.isFlying()) u.trns(tmp.x, tmp.y);
+            else u.move(tmp.x, tmp.y);
+            u.vel.set(tmp);
+            if(!u.type.omniMovement) u.rotation = Angles.moveToward(u.rotation, tmp.angle(), u.type.rotateSpeed * Time.delta);
+            if(dst - step < 0.5f){
+                s.moving = false;
+                u.vel.setZero();
+            }
+            // A remote player's unit is interpolated toward the last synced position (wall-clock based). Snapping the
+            // interpolator to the new position makes that a no-op, so movement does not depend on real time.
+            u.snapInterpolation();
         }
     }
 
