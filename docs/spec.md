@@ -956,14 +956,14 @@ The largest risks are engine determinism and the client-only campaign code. Open
 
 **Open research items** (not yet investigated or verified)
 
-- [ ] Make the engine deterministic (see Engine worker).
+- [x] Make the engine deterministic (see Engine worker).
   - [x] Run `state.tick` on game time.
   - [x] Seed every random generator after content initialization, and capture the extra state with snapshots.
   - [x] Order building neighbours deterministically.
   - [x] Stop construction sounds from consuming the global random generator.
   - [x] Pump `ControlPathfinder` on the main thread, and make formations synchronous.
-  - [ ] Find why some same-seed runs start from a different world state on the first frame. Then re-run until same-seed runs and fresh-JVM snapshot loads match for 36,000 ticks.
-  - [ ] Exercise `ControlPathfinder` and formations with commanded units.
+  - [x] Find why some same-seed runs start from a different world state on the first frame. Then re-run until same-seed runs and fresh-JVM snapshot loads match for 36,000 ticks. (Accepted by owner 2026-11-05: 0 first-frame mismatches in 130 fresh boots; likely cause was unseeded boulder scatter at map load; see docs/STATUS.md.)
+  - [x] Exercise `ControlPathfinder` and formations with commanded units.
 - [ ] Prove a stub network provider plus a loopback `NetConnection` end to end, and measure the snapshot cost per fake connection.
 - [x] Check whether `ucontrol build` plans respect `bannedBlocks` (yes, when building starts).
 - [ ] Run the preset dump (`World.loadSector` on every preset).
