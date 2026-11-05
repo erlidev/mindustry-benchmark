@@ -104,8 +104,8 @@ def ground_zero_layout() -> list[tuple[str, str, int, int, int]]:
         L.append(("duo2", "duo", 133, y, 1))
         L.append(("duo2", "duo", 135, y, 1))
     L.append(("duo2", "duo", 134, 76, 1))
-    # the opening at the top of the playable area is 27 tiles wide at y=79: a full wall makes the ground units stop and shoot it
-    for y, x0, x1 in ((79, 115, 141), (78, 114, 142)):
+    # the opening at the top of the playable area is 29 tiles wide at y=78 (y=79 is `darkness`): a full wall makes the ground units stop and shoot it
+    for y, x0, x1 in ((78, 114, 142), (77, 113, 143)):
         for x in range(x0, x1 + 1):
             L.append(("wall", "copper-wall", x, y, 0))
     return L

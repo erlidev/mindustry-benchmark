@@ -33,6 +33,8 @@ from .worker_client import WorkerClient, WorkerCrashed, WorkerError, WorkerTimeo
 log = logging.getLogger("mdb.episode")
 
 API_VERSION = "mdb-api/1"
+# worker heap cap (AGENTS.md "Host limits"); MDB_WORKER_JVM_ARGS overrides
+SERVICE_JVM_ARGS = ("-XX:+UseSerialGC", "-Xmx512m", "-Xss4m")
 NOTES_LIMIT = 8192
 NOTES_IN_DIGEST = 1200
 KEYFRAME_EVERY_TURNS = 10
@@ -132,7 +134,7 @@ class Episode:
         self.seed = seed
         self.run_dir = run_dir
         self.runlog = RunLog(run_dir)
-        self._factory = worker_factory or (lambda d: WorkerClient(d))
+        self._factory = worker_factory or (lambda d: WorkerClient(d, jvm_args=SERVICE_JVM_ARGS))
         self.clock = clock
         self.lock = threading.RLock()
         self.phase = "created"
