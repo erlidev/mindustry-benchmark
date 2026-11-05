@@ -59,7 +59,8 @@ daemons when done), and never leave JVMs or daemons running.
 
 When launching a Claude session to play an episode (e.g. `claude -p` with the MCP server attached), default to
 Sonnet 5.5 at medium effort (`--model claude-sonnet-5-5 --effort medium` or equivalent). Do not use Opus for
-play-tests unless the owner asks; it is too expensive.
+play-tests unless the owner asks; it is too expensive. Set the auto-compact window to 400k tokens
+(`--autocompact 400000`) for play-tests; this is a testing setting, not a benchmark rule.
 
 ## Conventions
 
