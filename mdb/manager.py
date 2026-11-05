@@ -63,6 +63,7 @@ class EpisodeManager:
         self.episodes: dict[str, Episode] = {}
         self._tokens: dict[str, tuple[Episode, Slot]] = {}
         self._lock = threading.RLock()
+        self.mcp_mode = "pinned"  # set by the Service: "pinned" (one MCP revision for everyone) or "latest"
 
     # -------------------------------------------------------------- operator side
 
@@ -89,6 +90,7 @@ class EpisodeManager:
             ep = Episode(
                 eid, sc, seed, self.runs_dir / eid, worker_factory=self.worker_factory, extra_info=extra_info
             )
+            ep.mcp_mode = self.mcp_mode
             self.episodes[eid] = ep
             for s in ep.slots:
                 self._tokens[s.token] = (ep, s)
@@ -141,6 +143,12 @@ class EpisodeManager:
             raise ApiError("unauthorized", "unknown slot token")
         ep, slot = found
         return ep.call_tool(slot, name, args)
+
+    def note_mcp_protocol(self, token: str, version: str) -> None:
+        """Record the MCP revision a slot's client is using (called by the protocol gate on every request)."""
+        found = self.resolve(token)
+        if found is not None:
+            found[0].note_mcp_protocol(found[1], version, self.mcp_mode)
 
     def tick(self) -> None:
         """Called about once a second: turn deadlines and join timeouts."""

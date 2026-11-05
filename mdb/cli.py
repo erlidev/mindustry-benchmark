@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .manager import DEFAULT_RUNS, EpisodeManager
+from .mcp_protocol import DEFAULT_MODE, MODES, PINNED_VERSION, describe
 from .server import OPERATOR_PREFIX, Service, claude_add_command
 
 DEFAULT_PORT = 8750
@@ -111,8 +112,14 @@ def cmd_serve(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     mgr = EpisodeManager(args.runs, max_active=args.max_episodes)
     svc = Service(
-        mgr, host=args.host, port=args.port, operator_port=args.operator_port, public_host=args.public_host
+        mgr,
+        host=args.host,
+        port=args.port,
+        operator_port=args.operator_port,
+        public_host=args.public_host,
+        protocol=args.mcp_protocol,
     )
+    print(f"MCP protocol        {describe(args.mcp_protocol)}")
     print(f"agent MCP endpoint  {svc.agent_url}   (Authorization: Bearer <slot token>)")
     print(f"operator API        {svc.operator_url}   token file {Path(args.runs) / '.operator_token'}")
     if args.episode:
@@ -158,15 +165,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_mcp_stdio(args: argparse.Namespace) -> int:
-    """Forward an stdio MCP session to the HTTP endpoint (for clients that only speak stdio)."""
-    import anyio
-    import httpx2
-    import mcp_types as types
-    from mcp import Client
-    from mcp.client.streamable_http import streamable_http_client
-    from mcp.server.lowlevel.server import Server
-    from mcp.server.stdio import stdio_server
+    """Forward newline-delimited JSON-RPC from stdio to the HTTP endpoint, byte-transparently.
 
+    No MCP SDK in the middle: the endpoint itself pins the protocol revision (mdb.mcp_protocol), so the shim only copies
+    messages and adds the ``MCP-Protocol-Version`` header the endpoint's initialize answer announced. The shim therefore
+    behaves identically to a direct HTTP client in both protocol modes.
+    """
     token = args.token or os.environ.get("MDB_SLOT_TOKEN")
     if not token:
         sys.exit("--token (or MDB_SLOT_TOKEN) is required")
@@ -239,6 +243,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--public-host", help="host name to print in MCP URLs (default: --host)")
     s.add_argument(
         "--max-episodes", type=int, default=2, help="concurrent episodes (one JVM each; default 2)"
+    )
+    s.add_argument(
+        "--mcp-protocol",
+        choices=MODES,
+        default=os.environ.get("MDB_MCP_PROTOCOL", DEFAULT_MODE),
+        help=f"pinned (default): every client gets MCP {PINNED_VERSION}, nothing newer; latest: negotiate whatever "
+        "the client asks for incl. stateless 2026-07-28 and cache hints (not comparable across harnesses)",
     )
     s.add_argument("--episode", help="also create this scenario at startup and print the connection details")
     s.add_argument("--seed", type=int, default=0)

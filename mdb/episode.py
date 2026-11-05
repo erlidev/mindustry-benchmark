@@ -100,6 +100,7 @@ class Slot:
     total_calls: int = 0
     turn_started: float = 0.0
     deadline_hit: bool = False
+    mcp_versions: list[str] = field(default_factory=list)  # MCP revisions this slot's client used (docs/STATUS.md)
     notices: list[str] = field(default_factory=list)
     # digest state (changes since the last turn)
     prev_items: dict[str, int] | None = None
@@ -159,8 +160,13 @@ class Episode:
         self.forced_turns = 0
         self.extra_info = extra_info or {}
         self.keyframes: list[dict[str, Any]] = []
+        self.initial_state_hash: str | None = None
+        self._submitted: list[dict[str, Any]] = []
+        self.output_tokens = 0  # reported by the harness through the operator API (report_tokens)
+        self.input_tokens = 0
         self._lookup_cache: dict[str, dict[str, Any]] = {}
         self.error: str | None = None
+        self.mcp_mode = "pinned"  # MCP protocol mode of the service (mdb.mcp_protocol); set by the manager
         for i, spec in enumerate(scenario.slots):
             self.slots.append(
                 Slot(
@@ -222,6 +228,25 @@ class Episode:
                 return s
         return None
 
+    def mcp_protocol_info(self) -> dict[str, Any]:
+        """Protocol mode plus the revision(s) each slot's client actually used (episode.json, metrics.json, server_info)."""
+        from .mcp_protocol import describe
+
+        d = describe(self.mcp_mode)
+        d["negotiated"] = {str(s.index): list(s.mcp_versions) for s in self.slots if s.mcp_versions}
+        return d
+
+    def note_mcp_protocol(self, slot: Slot, version: str, mode: str | None = None) -> None:
+        if version in slot.mcp_versions:
+            return
+        with self.lock:
+            slot.mcp_versions.append(version)
+            if self.finished and self.result is not None:
+                self.result["mcp_protocol"] = self.mcp_protocol_info()
+                self.runlog.write_json("metrics.json", self.result)
+            if self.load_info:
+                self._write_episode_json()
+
     def _write_episode_json(self) -> None:
         info = self.worker_info.get("engine", {}) if isinstance(self.worker_info, dict) else {}
         self.runlog.write_json(
@@ -237,6 +262,8 @@ class Episode:
                 "map": {k: self.load_info.get(k) for k in ("map", "width", "height", "mode")},
                 "slots": [{"index": s.index, "team": s.team, "role": s.role} for s in self.slots],
                 "budgets": self._budgets(),
+                "mcp_protocol": self.mcp_protocol_info(),
+                "initial_state_hash": self.initial_state_hash,
                 "load": self.load_info.get("rules"),
                 **self.extra_info,
             },
@@ -384,6 +411,7 @@ class Episode:
             "content_hash": self._engine_summary().get("content_hash"),
             "scenario": self.scenario.id,
             "phase": self.phase,
+            "mcp_protocol": self.mcp_protocol_info(),
         }
 
     def _t_get_briefing(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
@@ -1180,6 +1208,7 @@ class Episode:
             "outcome": outcome,
             "score": score,
             "efficiency": efficiency,
+            "mcp_protocol": self.mcp_protocol_info(),
         }
         if self.error:
             self.result["error"] = self.error

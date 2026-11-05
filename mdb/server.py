@@ -30,6 +30,7 @@ from starlette.routing import Route
 
 from .api_types import ApiError, ToolResult
 from .manager import EpisodeManager
+from .mcp_protocol import DEFAULT_MODE, ProtocolGate, check_mode
 from .mcp_resources import TEMPLATES, fixed_resources, resolve
 from .scenario import ScenarioError, list_scenarios
 from .tools import TOOLS, annotations_for, wire_input_schema, wire_output_schema
@@ -84,10 +85,11 @@ _SNAKE = {
     "openWorldHint": "open_world_hint",
 }
 # Reference material never changes during an episode: let revision-2026-07-28 clients cache the listings for an hour.
+# Cache hints are not part of the pinned revision (2025-06-18), so they are advertised only under `--mcp-protocol latest`.
 _CACHE = CacheHint(ttl_ms=3_600_000, scope="private")
 
 
-def build_mcp_server(manager: EpisodeManager) -> Server:
+def build_mcp_server(manager: EpisodeManager, protocol: str = DEFAULT_MODE) -> Server:
     tools = mcp_tools()
     fixed = fixed_resources()
     resources = [
@@ -156,12 +158,16 @@ def build_mcp_server(manager: EpisodeManager) -> Server:
         version="1.0",
         title="Mindustry benchmark",
         instructions=INSTRUCTIONS,
-        cache_hints={
-            "tools/list": _CACHE,
-            "resources/list": _CACHE,
-            "resources/templates/list": _CACHE,
-            "resources/read": _CACHE,
-        },
+        cache_hints=(
+            {
+                "tools/list": _CACHE,
+                "resources/list": _CACHE,
+                "resources/templates/list": _CACHE,
+                "resources/read": _CACHE,
+            }
+            if protocol == "latest"
+            else None
+        ),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,
@@ -198,12 +204,15 @@ class BearerGate:
         await self.app(scope, receive, send)
 
 
-def build_agent_app(manager: EpisodeManager, host: str = "127.0.0.1") -> Any:
-    server = build_mcp_server(manager)
+def build_agent_app(manager: EpisodeManager, host: str = "127.0.0.1", protocol: str = DEFAULT_MODE) -> Any:
+    """Bearer gate -> protocol gate (pins the MCP revision unless ``protocol="latest"``) -> SDK Streamable HTTP app."""
+    check_mode(protocol)
+    server = build_mcp_server(manager, protocol)
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH, stateless_http=True, json_response=True, host=host
     )
-    return BearerGate(app, manager, MCP_PATH)
+    gate = ProtocolGate(app, MCP_PATH, protocol, record=manager.note_mcp_protocol)
+    return BearerGate(gate, manager, MCP_PATH)
 
 
 # ------------------------------------------------------------------------------------------------ operator API
@@ -348,8 +357,10 @@ class Service:
         operator_port: int = 8751,
         op_token: str | None = None,
         public_host: str | None = None,
+        protocol: str = DEFAULT_MODE,
     ):
         self.manager = manager
+        self.protocol = manager.mcp_mode = check_mode(protocol)
         self.host, self.port, self.operator_port = host, port, operator_port
         self.op_token = op_token or operator_token(manager.runs_dir)
         self.public_host = public_host or ("127.0.0.1" if host in ("0.0.0.0", "::") else host)
