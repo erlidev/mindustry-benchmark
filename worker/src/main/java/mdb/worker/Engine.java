@@ -2,6 +2,7 @@ package mdb.worker;
 
 import arc.*;
 import arc.files.*;
+import arc.math.*;
 import arc.struct.*;
 import arc.util.*;
 import arc.util.io.*;
@@ -207,6 +208,10 @@ public class Engine{
 
         try{
             logic.reset();
+            // Map loading scatters boulders etc. with the global Mathf.rand, which Team's static init seeds randomly
+            // (game/Team.java:44-53). Seeding it here makes the first frame reproducible. Part B seeds the other
+            // generators (GlobalVars.rand, physics, Lightning, ...) and extends the snapshot extras accordingly.
+            Mathf.rand.setSeed(seed);
             world.loadMap(map, map.applyRules(mode));
             if(state.map != map) throw new MapException(map, "map failed to load (see log)");
             state.rules = buildRules(map, mode, rulesOverrides);

@@ -13,6 +13,7 @@ in the (gitignored) engine clone, so ``capture`` can diff just the *new* edits o
 The tool is idempotent: it always resets the tree to the pinned commit first, so running it twice gives
 the same tree. Only the Python standard library is used.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,13 +27,24 @@ PINNED_COMMIT = "17012d61d9e4c3cbd9820d87e81c24495486ac53"
 ROOT = Path(__file__).resolve().parents[2]
 PATCH_DIR = ROOT / "engine" / "patches"
 ENGINE_DIR = Path(os.environ.get("MDB_ENGINE_DIR", ROOT / "third_party" / "mindustry"))
-GIT_IDENT = ["-c", "user.name=mdb-patches", "-c", "user.email=mdb-patches@localhost", "-c", "commit.gpgsign=false"]
+GIT_IDENT = [
+    "-c",
+    "user.name=mdb-patches",
+    "-c",
+    "user.email=mdb-patches@localhost",
+    "-c",
+    "commit.gpgsign=false",
+]
 
 
 def git(*args: str, check: bool = True, capture: bool = False) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", *GIT_IDENT, *args], cwd=ENGINE_DIR, check=check, text=True,
-        stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None,
+        ["git", *GIT_IDENT, *args],
+        cwd=ENGINE_DIR,
+        check=check,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
     )
 
 
@@ -52,7 +64,9 @@ def ensure_engine() -> None:
         sys.exit(f"engine clone not found at {ENGINE_DIR}; run engine/scripts/fetch-engine.sh first")
     head = git("cat-file", "-t", PINNED_COMMIT, check=False, capture=True)
     if head.returncode != 0:
-        sys.exit(f"pinned commit {PINNED_COMMIT} missing from {ENGINE_DIR}; run engine/scripts/fetch-engine.sh")
+        sys.exit(
+            f"pinned commit {PINNED_COMMIT} missing from {ENGINE_DIR}; run engine/scripts/fetch-engine.sh"
+        )
 
 
 def reset_clean() -> None:

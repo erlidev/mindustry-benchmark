@@ -50,6 +50,18 @@ arc_source=$ARCSRC
 benchmark_revision=mdb-1.0
 patchset_sha256=$PATCHSET
 jar_sha256=$(sha256sum "$DIST/mindustry-server.jar" | cut -d' ' -f1)
+jar_content_sha256=$(python3 -I - "$DIST/mindustry-server.jar" <<'PY'
+# Digest of all jar entries except version.properties (which embeds the build date), so rebuilds compare equal.
+import hashlib, sys, zipfile
+h = hashlib.sha256()
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for n in sorted(z.namelist()):
+        if n == "version.properties" or n.endswith("/"):
+            continue
+        h.update(n.encode() + b"\0" + z.read(n) + b"\0")
+print(h.hexdigest())
+PY
+)
 PROPS
 echo "Engine built: $DIST/mindustry-server.jar"
 cat "$DIST/assets/engine-info.properties"

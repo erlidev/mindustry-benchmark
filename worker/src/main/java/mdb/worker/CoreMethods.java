@@ -141,7 +141,7 @@ public final class CoreMethods{
         eng.put("version_commit_hash", Version.commitHash);
         eng.put("pinned_build", Engine.EXPECTED_BUILD);
         eng.put("pinned_revision", Engine.EXPECTED_REVISION);
-        for(String k : new String[]{"engine_commit", "arc_hash", "arc_source", "patchset_sha256", "jar_sha256"}){
+        for(String k : new String[]{"engine_commit", "arc_hash", "arc_source", "patchset_sha256", "jar_sha256", "jar_content_sha256"}){
             String v = engine.engineInfo.getProperty(k);
             if(v != null) eng.put(k, v);
         }

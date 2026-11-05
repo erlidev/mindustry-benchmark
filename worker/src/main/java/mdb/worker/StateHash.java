@@ -35,25 +35,39 @@ public final class StateHash{
         g.i32(state.enemies).str(state.map == null ? "" : state.map.name());
         part(r, total, "globals", g);
 
-        Hasher t = new Hasher();
+        Hasher tf = new Hasher(), to = new Hasher(), tb = new Hasher(), tt = new Hasher(), t = new Hasher(), bh = new Hasher(), bi = new Hasher(), bl = new Hasher(), bp = new Hasher();
         if(world != null && world.tiles != null){
             int w = world.width(), hgt = world.height();
             t.i32(w).i32(hgt);
             for(int i = 0; i < w * hgt; i++){
                 Tile tile = world.tiles.geti(i);
                 t.i32(tile.floorID()).i32(tile.overlayID()).i32(tile.blockID()).i8(tile.getTeamID()).i8(tile.build == null ? 0 : 1);
+                tf.i32(tile.floorID());
+                to.i32(tile.overlayID());
+                tb.i32(tile.blockID());
+                tt.i8(tile.getTeamID());
                 Building b = tile.build;
                 if(b != null && b.tile == tile){
-                    t.f32(b.health).i8(b.rotation).bool(b.enabled);
-                    items(t, b.items);
+                    bh.i32(i).f32(b.health).i8(b.rotation).bool(b.enabled);
+                    bi.i32(i);
+                    items(bi, b.items);
                     if(b.liquids != null){
-                        for(Liquid l : content.liquids()) t.f32(b.liquids.get(l));
+                        bl.i32(i);
+                        for(Liquid l : content.liquids()) bl.f32(b.liquids.get(l));
                     }
-                    if(b.power != null) t.f32(b.power.status);
+                    if(b.power != null) bp.i32(i).f32(b.power.status);
                 }
             }
         }
         part(r, total, "tiles", t);
+        part(r, total, "tile_floor", tf);
+        part(r, total, "tile_overlay", to);
+        part(r, total, "tile_block", tb);
+        part(r, total, "tile_team", tt);
+        part(r, total, "buildings", bh);
+        part(r, total, "building_items", bi);
+        part(r, total, "building_liquids", bl);
+        part(r, total, "building_power", bp);
 
         Hasher te = new Hasher();
         for(TeamData td : sortedTeams()){
