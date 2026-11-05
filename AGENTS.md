@@ -36,6 +36,19 @@ are not implemented; the worker rejects `fog: true`.
 - Build with `-Pbuildversion=160.7 -PshowCommitHash`. Java target 17. Gradle wrapper from the tag.
 - Benchmark revision `mdb-1.0`.
 
+## MCP design principle: agent-friendly (owner requirement)
+
+The MCP surface must be easy for agents to use, easy to understand, and light on context:
+- Few, well-named tools with short, precise descriptions and small, obvious parameter schemas; sensible defaults.
+- Compact outputs: no nulls/empty fields, no redundant nesting, short keys that stay readable, aggregate
+  instead of listing (e.g. counts by type, ranges/runs of tiles), paginate with `cursor`, and offer
+  `detail`/`fields` options instead of dumping everything.
+- The text rendering of every result is a terse, human-readable summary (not a JSON dump); `structuredContent`
+  carries the full data.
+- Errors say what was wrong and how to fix it (valid values, nearest valid position, `did_you_mean`).
+- Status digests report changes and alerts since the last turn rather than repeating unchanged state.
+- Measure: keep a token-size check in tests for typical results (e.g. digest well under ~1k tokens).
+
 ## Conventions
 
 - **Python**: managed with `uv` (root `pyproject.toml`), Python ≥ 3.11, type hints, `ruff` for lint/format,
