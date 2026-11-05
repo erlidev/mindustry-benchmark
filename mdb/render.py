@@ -199,6 +199,8 @@ def r_action(d: dict[str, Any]) -> str:
     if d.get("ids"):
         s += f" ({d['ids']})"
     s += f"; {d.get('pending', 0)} pending, applied at the next wait"
+    for b, f in (d.get("footprint") or {}).items():
+        s += f"; {b}: {f}"
     if d.get("cancelled_pending"):
         s += f"; dropped {d['cancelled_pending']} pending builds"
     out = [s]
@@ -332,6 +334,17 @@ def r_minimap(d: dict[str, Any]) -> str:
     return f"minimap {d.get('width')}x{d.get('height')} px at scale {d.get('scale', 1)} (image attached; north up, 1 px per tile at scale 1)"
 
 
+def r_lookup(d: dict[str, Any]) -> str:
+    kind = d.get("kind")
+    rest = {k: v for k, v in d.items() if k not in ("kind", "name", "title", "description", "footprint")}
+    s = f"{kind} {d.get('name')} ({d.get('title')}): " + _kv(rest)
+    if d.get("footprint"):
+        s += f"\nfootprint: {d['footprint']}"
+    if d.get("description"):
+        s += f"\n{d['description']}"
+    return s
+
+
 def r_inspect(d: dict[str, Any]) -> str:
     return _j(d)
 
@@ -432,6 +445,7 @@ _RENDERERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "power_graphs": r_power_graphs,
     "minimap": r_minimap,
     "inspect": r_inspect,
+    "lookup": r_lookup,
     "get_briefing": r_get_briefing,
     "episode_status": r_episode_status,
     "server_info": r_server_info,

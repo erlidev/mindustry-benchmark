@@ -88,6 +88,9 @@ def test_play_a_few_turns_over_mcp(service, episode):  # noqa: F811
         out["ref"] = await c.call_tool("mlog_reference", {"instruction": "jump"})
         out["manual"] = await c.call_tool("api_manual", {"topic": "timing"})
         out["status"] = await c.call_tool("episode_status", {})
+        out["look"] = await c.call_tool("lookup", {"name": "duo"})
+        out["look2"] = await c.call_tool("lookup", {"name": "Mechanical Drill"})
+        out["look3"] = await c.call_tool("lookup", {"name": "dagr"})
         return out
 
     o = with_client(service, episode.slots[0].token, go)
@@ -116,6 +119,10 @@ def test_play_a_few_turns_over_mcp(service, episode):  # noqa: F811
     assert "jump" in text_of(o["ref"])
     assert o["manual"].structured_content["topic"] == "timing"
     assert o["status"].structured_content["tick"] == 300
+    assert o["build"].structured_content["footprint"]["mechanical-drill"].startswith("origin is the bottom-left")
+    assert o["look"].structured_content["range_tiles"] > 5 and "copper" in o["look"].structured_content["ammo"]
+    assert o["look2"].structured_content["size"] == 2 and o["look2"].structured_content["cost"]["copper"] == 12
+    assert o["look3"].is_error and "dagger" in text_of(o["look3"])
     # the text rendering is terse prose/tables, never a JSON dump
     assert not text_of(o["wait"]).lstrip().startswith("{")
     assert "tick 300" in text_of(o["wait"])

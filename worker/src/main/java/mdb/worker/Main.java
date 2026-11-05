@@ -43,6 +43,7 @@ public class Main{
         Rpc rpc = new Rpc(rpcOut);
         CoreMethods.register(rpc, engine);
         GameplayMethods.register(rpc, engine);
+        ContentMethods.register(rpc, engine);
         if(Boolean.getBoolean("mdb.debug.rpc")) DebugMethods.register(rpc, engine); // TEST-ONLY, never set by the game API
         // Other modules register their methods here, e.g. PlayerMethods.register(rpc, engine);
 

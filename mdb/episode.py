@@ -159,6 +159,7 @@ class Episode:
         self.forced_turns = 0
         self.extra_info = extra_info or {}
         self.keyframes: list[dict[str, Any]] = []
+        self._lookup_cache: dict[str, dict[str, Any]] = {}
         self.error: str | None = None
         for i, spec in enumerate(scenario.slots):
             self.slots.append(
@@ -531,8 +532,7 @@ class Episode:
         return {"instructions": items, "text": text}
 
     def _t_lookup(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
-        r = self.worker.call("lookup", {"name": args["name"]})
-        return r
+        return self.worker.call("lookup", {"name": args["name"]})
 
     # ------------------------------------------------------------------ observation tools
 
@@ -714,7 +714,25 @@ class Episode:
                 "invalid_params", "build needs plans[] (each {block,x,y,rotation?,config?}) or block,x,y"
             )
         actions = [{"type": "build", **p} for p in plans]
-        return self._queue(slot, "build", actions, [f"build {p['block']}@{p['x']},{p['y']}" for p in plans])
+        out = self._queue(slot, "build", actions, [f"build {p['block']}@{p['x']},{p['y']}" for p in plans])
+        foot = self._footprints({p["block"] for p in plans})
+        if foot:
+            out["footprint"] = foot
+        return out
+
+    def _footprints(self, blocks: set[str]) -> dict[str, str]:
+        """For multi-tile blocks: which tiles the origin tile covers (from the worker's ``lookup``; cached)."""
+        out = {}
+        for b in sorted(blocks):
+            if b not in self._lookup_cache:
+                try:
+                    self._lookup_cache[b] = self.worker.call("lookup", {"name": b})
+                except (WorkerError, KeyError):
+                    self._lookup_cache[b] = {}
+            info = self._lookup_cache[b]
+            if info.get("size", 1) > 1 and info.get("footprint"):
+                out[info.get("name", b)] = info["footprint"]
+        return out
 
     def _t_build_line(self, slot: Slot, a: dict[str, Any]) -> dict[str, Any]:
         act = {"type": "build_line", "block": a["block"], "from": _pt(a["from"]), "to": _pt(a["to"])}
