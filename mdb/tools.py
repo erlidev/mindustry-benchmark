@@ -64,13 +64,7 @@ def _obj(
 
 
 # A tile point is accepted as {x, y} or [x, y].
-POINT = {
-    "description": "Tile {x,y} or [x,y]",
-    "oneOf": [
-        _obj({"x": _i(), "y": _i()}, ["x", "y"]),
-        _arr(_i(), minItems=2, maxItems=2),
-    ],
-}
+POINT = {"description": "tile {x,y} or [x,y]"}
 ROT = _i("0=+x (east), 1=+y (north), 2=-x, 3=-y", minimum=0, maximum=3)
 X = _i("tile x")
 Y = _i("tile y")
@@ -136,16 +130,11 @@ def _out(props: dict[str, Any] | None = None, desc: str = "") -> dict[str, Any]:
 
 _ACTION_OUT = _out(
     {
-        "queued": _i("actions accepted into the pending queue"),
-        "ids": _s("pending action ids, e.g. p3-p9"),
-        "rejected": _arr(
-            _out({"i": _i("index in this call"), "code": _s(), "msg": _s()}),
-            "actions refused now (with fix hints)",
-        ),
-        "warnings": _arr(_out({"i": _i(), "code": _s(), "msg": _s()})),
-        "pending": _i("total pending actions"),
-        "applies": _s("when the actions take effect"),
-    }
+        "queued": _i("actions accepted"),
+        "ids": _s("pending ids, e.g. p3-p9"),
+        "rejected": _arr(_out(), "refused now, with fix hints"),
+        "pending": _i(),
+    },
 )
 
 _DIGEST_PROPS: dict[str, Any] = {
@@ -168,7 +157,7 @@ TOOLS: tuple[ToolDef, ...] = (
         "server_info",
         "Engine version, commit, content hash, benchmark revision and API limits.",
         _obj(),
-        _out({"engine": _s(), "benchmark_revision": _s(), "content_hash": _s()}),
+        _out({"engine": _out(), "benchmark_revision": _s(), "content_hash": _s()}),
         "session",
         free=True,
     ),

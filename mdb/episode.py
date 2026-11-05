@@ -36,7 +36,7 @@ API_VERSION = "mdb-api/1"
 NOTES_LIMIT = 8192
 NOTES_IN_DIGEST = 1200
 KEYFRAME_EVERY_TURNS = 10
-MAX_EVENTS = 24
+MAX_EVENTS = 12
 PHASES = ("created", "loading", "waiting_for_agents", "running", "finished", "recycled")
 
 BUILD_TOOLS = frozenset({"build", "build_line", "build_schematic"})
@@ -50,13 +50,13 @@ def _validator(tool: str) -> jsonschema.Draft202012Validator:
     return v
 
 
-def _pt(v: Any) -> dict[str, int] | None:
+def _pt(v: Any) -> dict[str, int]:
     """Normalise {x,y} / [x,y] to {x,y}."""
     if isinstance(v, dict) and "x" in v and "y" in v:
         return {"x": v["x"], "y": v["y"]}
     if isinstance(v, (list, tuple)) and len(v) == 2:
         return {"x": v[0], "y": v[1]}
-    return None
+    raise ApiError("invalid_params", f"expected a tile as {{x,y}} or [x,y], got {v!r}")
 
 
 def id_ranges(ids: list[int], prefix: str = "p") -> str:
@@ -833,6 +833,7 @@ class Episode:
             ran += r2["ticks"]
             events += r2.get("events", [])
             reason = r2["reason"]
+            over = reason == "game_over"
             self.tick = int(r2["tick"]) if "tick" in r2 else self.tick + r2["ticks"]
         self._absorb_events(events)
         if reason == "max_ticks" and ran >= left:
@@ -875,9 +876,11 @@ class Episode:
             out["dropped"] = dropped
         if notes:
             out["note"] = "; ".join(notes)
-        evs = compact_events(events)
+        evs, omitted = compact_events(events)
         if evs:
             out["events"] = evs
+        if omitted:
+            out["events_omitted"] = omitted
         out.update(status)
         if self.finished:
             out["finished"] = {
@@ -1186,20 +1189,14 @@ def _in_rect(a: dict[str, Any], x0: int, y0: int, x1: int, y1: int) -> bool:
     return any(x0 <= p["x"] <= x1 and y0 <= p["y"] <= y1 for p in pts)
 
 
-def compact_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Cap the event list for the agent; keep the first of each noisy type and everything rare."""
-    out, seen = [], {}
-    for e in events:
-        t = e.get("type")
-        e = {k: v for k, v in e.items() if k not in ("last_tick",)}
-        if t in ("building_damaged",):
-            seen[t] = seen.get(t, 0) + 1
-            if seen[t] > 4:
-                continue
-        out.append(e)
-        if len(out) >= MAX_EVENTS:
-            break
-    return out
+def compact_events(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """At most MAX_EVENTS events, most important first (hits last, at most 4), in time order. Returns (events, omitted)."""
+    items = [{k: v for k, v in e.items() if k != "last_tick"} for e in events]
+    hits = [i for i, e in enumerate(items) if e.get("type") == "building_damaged"]
+    keep = [i for i, e in enumerate(items) if e.get("type") != "building_damaged"][:MAX_EVENTS]
+    keep += hits[: min(4, MAX_EVENTS - len(keep))]
+    chosen = sorted(keep)
+    return [items[i] for i in chosen], len(items) - len(chosen)
 
 
 def merge_runs(buildings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

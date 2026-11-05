@@ -176,6 +176,8 @@ def r_wait(d: dict[str, Any]) -> str:
         )
     for e in d.get("events", []) or []:
         out.append("event " + _event(e))
+    if d.get("events_omitted"):
+        out.append(f"(+{d['events_omitted']} more events omitted)")
     out += digest_lines(d)
     if d.get("finished"):
         f = d["finished"]
