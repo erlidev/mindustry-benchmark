@@ -12,5 +12,5 @@ scenarios:
   - survival/frozen-forest-15
   - survival/craters-12
   - survival/stained-mountains-10
-  - attack/outpost
-  - attack/stronghold
+  - attack/fungal-pass
+  - attack/perilous-harbor

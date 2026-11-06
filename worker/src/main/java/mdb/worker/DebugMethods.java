@@ -237,6 +237,8 @@ public final class DebugMethods{
                 e.put("efficiency", (double)tb.efficiency);
                 e.put("reload", (double)tb.reloadCounter);
                 e.put("shooting", tb.isShooting());
+                e.put("enabled", tb.enabled);
+                e.put("valid", tb.isValid());
                 e.put("active", tb.isActive());
                 e.put("target", tb.target == null ? "" : tb.target.getClass().getSimpleName() + "@" + (int)(tb.target.getX() / tilesize) + "," + (int)(tb.target.getY() / tilesize));
                 e.put("range", (double)tb.range() / tilesize);

@@ -15,13 +15,17 @@ message-block text and the processor print buffer are `untrusted_text`, and ever
 Finding: `server_info.engine.engine_commit` is the HEAD of the *patched* engine tree (`bd654860...`), not the upstream pin; `pinned_commit` now reports `17012d61...` beside it. No Java, scenario, bot or baseline change (fingerprints unchanged).
 Suite at the end: 266 passed, 1 skipped, 1 failed (`test_pack_composition`: another agent's untracked `attack/fungal-pass.yaml`); ruff clean except that agent's two in-progress files.
 
-## 2026-11-06 - enemy turrets had no ammo (attack scenarios): cause, fix, open decision for fortress/legion
+## 2026-11-06 - enemy turrets had no ammo: cause, retirement of the generated attack maps, official-map attack scenarios
 
-Full write-up with citations: `docs/scenarios.md` "Enemy turrets (ammo)". **Cause:** a worker/map bug. Turrets in the MapGen-built attack maps start empty and nothing feeds them; `infiniteResources` does not supply ammo (only the `cheat` team rule does,
-`TeamComp.java:17`, `Turret.java:683-715`). Targeting, damage, buildAi, rtsAi and the engine patches are fine (an armed enemy duo ring kills a lone agent duo + wall 14 tiles out within 300 ticks; unfed, the agent duo kills them instead).
-**Fix:** `ScenarioRules.seedCheatTurrets` (map turrets get their first ammo item when the `cheat` rule is applied; later buildAi turrets get it from the engine), `cheat: true` in `attack/outpost` and `attack/stronghold`; test-only `debug_turrets/debug_building/debug_damage`; regression test in `tests/test_scenarios.py`.
-Baselines regenerated for core-v1 and hard-v1 (the worker fingerprint changed; outpost 1.9478, stronghold 1.9485 unchanged because the hail siege outranges the duos), replay EXACT for both, determinism subset 7 passed, 3 fresh JVMs of an armed fight give identical hashes.
-**Open (owner):** armed, the fortress/legion reference bots score 0 (enemy hails duel the bot's hails), so those two stay unarmed with briefings that say otherwise; options in `docs/scenarios.md`. The easy-tier results of earlier model runs (Sonnet 0.98-0.997) were against harmless turrets.
+Full write-up with citations: `docs/scenarios.md` "Enemy turrets (ammo)" and "Official-map attack scenarios". **Cause:** a worker/map bug. Turrets in the MapGen-built attack maps start empty and nothing feeds them; `infiniteResources` does not supply ammo
+(only the `cheat` team rule does, `TeamComp.java:17`, `Turret.java:683-715`). Targeting, damage, buildAi, rtsAi and the engine patches are fine (loaded, the enemy ring kills a lone agent duo + wall within 300 ticks).
+**Owner decision:** use official maps. `attack/outpost|stronghold|fortress|legion` moved to `scenarios/deprecated/` (not loadable, not in any set, `hard-v1` removed; the generated maps and `mapgen` stay); the `cheat` ammo seeding I first added was dropped again.
+New: `attack/fungal-pass` (easy; official base as shipped, waves on) and `attack/perilous-harbor` (hard), both with a siege loadout, a 25-tile core exclusion and the map's world processors off; player side changes only. Test-only RPCs `debug_turrets/debug_building/debug_damage`;
+regression test `test_enemy_turrets_of_attack_scenarios_are_loaded_and_shoot`. **Finding:** Frontier's enemy turrets are all `enabled == false` (dormant base), so it was dropped. Engine facts found on the way: the unit cap is 16 per unit type; wave daggers shoot flyers down;
+duo range is 20 tiles, ripple 36.25; `enemyCoreBuildRadius` on these maps is 37 tiles (a ripple cannot reach a core from outside it).
+**Reference bot (optional):** `mdb/attack_bots.py` `staged_siege_bot` + `engine/scripts/plan_siege.py` (offline planner: safe ripple sites, builder hover points and flight routes outside the enemy turrets' ranges). It wins `fungal-pass` (about tick 60,500, replay exact);
+Perilous Harbor has a 6-stage plan but the home guard failed. The strong official bases (saltFlats, overgrowth, extractionOutpost, mycelialBastion, atolls, infestedCanyons) have no safe artillery site. Baselines: core-v1 regenerated (fungal-pass idle 0 / reference 1.483; perilous-harbor idle 0).
+Determinism subset 7 passed; `tests/test_scenarios.py` passes.
 
 ## 2026-11-06 - spectating: jump-to-live disconnect fixed, seek and timeline navigation, fidelity pass
 

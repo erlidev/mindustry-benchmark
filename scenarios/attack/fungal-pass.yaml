@@ -1,0 +1,36 @@
+id: attack/fungal-pass
+title: Attack - Fungal Pass (official map)
+pack: dev
+map: serpulo/fungalPass
+mode: attack
+# Official Serpulo map (sector Fungal Pass) with its shipped enemy base, turrets, ammo and wave timer; the scenario changes only the player side:
+# a siege loadout, a smaller enemy-core build exclusion (the map's 37 tiles would put every ripple site out of range of the cores) and the
+# tutorial world processors off (they hold the wave timer behind an objective). The enemy runs no buildAi/rtsAi, as shipped (docs/scenarios.md).
+rules:
+  fog: false
+  disableWorldProcessors: true
+  enemyCoreBuildRadius: 200  # world units (25 tiles); the map's 300 would keep every ripple site out of range of the cores
+  loadout: {copper: 5000, lead: 600, graphite: 3000, titanium: 1500, silicon: 200, metaglass: 100}
+team_rules:
+  crux: {infiniteResources: true}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 108000
+  max_turns: 400
+  max_tool_calls: 3000
+scoring:
+  metric: attack
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Destroy both enemy cores (team crux): a shard core 103 tiles north at (77,125) and a foundation core at (130,205). The official Fungal Pass base
+  is as shipped: about 35 turrets (duos and hails for ground targets, scatters for air, scorches), already loaded with ammo, and a built-in wave
+  timer: from tick 24,000 on, every 200 s a wave of daggers and polys leaves the enemy cores for yours. The enemy has no builders, so it does not rebuild.
+  Duos reach about 20 tiles, hails 29, scatters (air only) 27; your flying builder is shot down in seconds inside the range of any turret that can
+  hit air, and a ground structure inside the range of a turret that can hit ground is shelled. Ripples (36 tiles) outrange everything on this map.
+  You may not build within 25 tiles of an enemy core. You start with 5,000 copper, 3,000 graphite (ammo and ripples), 1,500 titanium, 600 lead, and
+  the base around your foundation core (66,22); the map's tutorial logic is off. `lookup` gives ranges, costs and ammo; `list_buildings team=enemy`
+  shows the enemy base; `get_map_info` the routes. You win when no enemy core is left: 1 plus the fraction of the 30-minute (108,000 tick) limit you
+  had left; otherwise the fraction of the enemy cores' health removed. You lose if your core is destroyed.

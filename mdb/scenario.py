@@ -417,11 +417,11 @@ def scenario_roots(root: Path | None = None) -> list[tuple[Path, str]]:
 def list_scenarios(root: Path | None = None) -> list[str]:
     out: list[str] = []
     for r, _pack in scenario_roots(root):
-        # sets/ holds scenario-set lists (see mdb/run.py), not scenarios
+        # sets/ holds scenario-set lists (see mdb/run.py), not scenarios; deprecated/ keeps retired YAMLs as a record
         out += [
             str(p.relative_to(r).with_suffix(""))
             for p in r.glob("**/*.yaml")
-            if p.relative_to(r).parts[0] not in ("sets", "maps")
+            if p.relative_to(r).parts[0] not in ("sets", "maps", "deprecated")
         ]
     return sorted(set(out))
 

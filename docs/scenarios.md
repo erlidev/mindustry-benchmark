@@ -11,16 +11,9 @@ Spec: "Game modes and scenario specification", "Scoring and metrics", "Fairness"
 | **dev** (public development pack) | `scenarios/` | yes | `pack: dev` in the YAML, `pack` in `episode.json`, `metrics.json` and results rows |
 | **private** | any directory named by `MDB_PRIVATE_SCENARIOS` | never | `pack: private` (set by the loader) |
 
-`core-v1` (`scenarios/sets/core-v1.yaml`) is the public development set, the **easy tier**: 4 lab, 4 survival, 2 attack scenarios (table in `docs/STATUS.md`).
-`hard-v1` (`scenarios/sets/hard-v1.yaml`) is the **harder attack tier**, built because Sonnet 5.5 won both easy attack scenarios at 0.98-0.997:
-
-| Scenario | Map | What is harder |
-| --- | --- | --- |
-| `attack/fortress` | `attack-fortress` | foundation core behind three wall lines, 14 duos, 6 hails; loadout 800 copper, 200 lead, only 100 graphite (hails and their ammo need graphite, so the agent must build coal -> graphite press lines); 6 game minutes, 90 turns, 900 tool calls |
-| `attack/legion` | `attack-legion` | same base plus a ground factory (sandbox item and power sources touching it) that sends daggers at the agent's core all game, so defence and economy compete with the siege |
-
-The reference bots (`fortress_bot` in `mdb/refbots.py`) run three coal -> graphite lines from one hover point, hand-feed hails (take a load from the core, give it out), and for `legion` also build a copper-drill router chain with duos. Both win in 6,800-9,000 ticks (raw about 1.6-1.7). Observed while building the tier: enemy turrets that shoot at a duo or hails in range did no measurable damage to them over thousands of ticks. **Cause found (2026-11-06, "Enemy turrets" below): they had no ammo.** Fortress and legion still run with unarmed turrets (see the open decision below),
-so enemy *units* are what makes an attack scenario hard. Run the tier with `uv run mdb run --scenario-set hard-v1 ...`.
+`core-v1` (`scenarios/sets/core-v1.yaml`) is the public development set: 4 lab, 4 survival and 2 attack scenarios (table in `docs/STATUS.md`). The attack scenarios run on **official Serpulo maps**
+with their shipped enemy bases (see "Official-map attack scenarios" below). There is no `hard-v1` set any more: the generated-map tier it held (`fortress`, `legion`) was retired with `outpost` and `stronghold`
+(`scenarios/deprecated/README.md`); a hard official-map tier is an open item.
 
 ### Enemy turrets (ammo) - found 2026-11-06
 
@@ -33,18 +26,39 @@ which already ran for the map's turrets before the worker applied `team_rules`. 
 `BaseBuilderAI`'s schematics bring their own supply, and the legion base's buildAi-built turrets were loaded too).
 **Not the cause (checked).** Targeting and damage work: with 10 graphite per enemy turret a lone agent duo (and a wall) 14 tiles from the ring dies within 300 ticks, turrets pick agent buildings and units, the agent duo also kills unfed enemy duos
 (`debug_turrets`: `target`, `shooting`, `reload`). The engine patches (`engine/patches/*`) touch no turret, `Units`, targeting or timer code (pathfinder, formations, ordered sets, construct sounds, determinism hooks only), and the stub net host does not matter for server-side AI.
-`buildAi` works (extra blocks are built within 1,200 ticks; destroyed turrets are rebuilt within 300 ticks, with ammo once `cheat` is set), `rtsAi` works (legion: the factory's daggers gather as `CommandAI` squads of >= `rtsMinSquad` = 4 and attack the agent core at about 4,600 ticks).
+`buildAi` works (on the retired generated maps with `buildAi` on: extra blocks within 1,200 ticks, destroyed turrets rebuilt within 300 ticks), `rtsAi` works (legion: the factory's daggers gather as `CommandAI` squads of >= `rtsMinSquad` = 4 and attack the agent core at about 4,600 ticks).
 
-**Fix.** `ScenarioRules.postLoad` now loads every ammo-less item turret of a team whose `cheat` rule is set with the first ammo type of the block (`seedCheatTurrets`; `OrderedMap`, so deterministic), and `attack/outpost` and `attack/stronghold` set `cheat: true` for `crux`.
-New debug RPCs `debug_turrets`, `debug_building`, `debug_damage` (test-only). Regression test: `tests/test_scenarios.py::test_enemy_turrets_of_cheating_attack_scenarios_are_armed_and_shoot`.
-Reference bots are unchanged in value (hails at x 56-58 outrange the enemy duos: outpost 1.9478, stronghold 1.9485), replay is exact, determinism subset passes, three fresh JVMs of an armed fight give identical state hashes.
-Side effects of `cheat` for the enemy: its blocks need no power and no consumables (`PowerGraph.update`, `BuildingComp` validity); the legion factory is already sourced, so nothing changes there.
+**Resolution (owner decision, 2026-11-06).** The generated attack maps and their four scenarios were retired; the `cheat`-based ammo seeding tried first was dropped again (`ScenarioRules.seedCheatTurrets` no longer exists).
+Attack scenarios now use official maps whose turrets are loaded as shipped. Test-only RPCs `debug_turrets`, `debug_building`, `debug_damage` remain. Regression test:
+`tests/test_scenarios.py::test_enemy_turrets_of_attack_scenarios_are_loaded_and_shoot` (>= 80 % of the enemy turrets hold ammo 900 ticks after the load; a wall in range of a loaded turret is destroyed).
 
-**Open decision for the owner (not changed).** With `cheat: true` the reference bots of **fortress** and **legion** score 0.0 (seed 0: fortress 0 core damage, 11 buildings lost, tick limit; legion 92 buildings lost, 10,800 ticks; hails at x 57-58 are within the six enemy hails' 29-tile range and the
-bot has no counter), so `reference - idle = 0` and the normalization breaks. Both scenarios therefore still run with unarmed enemy turrets while their briefings say "its turrets never run out of ammo". Options: (a) keep and reword the briefings
-("turrets hold no ammo"); (b) arm them and rework the reference bots (hail duel: more hails earlier, walls/menders in front, hit the enemy hails first; probably needs graphite logistics tuned) and re-measure the idle/reference scale; (c) arm only the duos
-(preload the duos, leave the hails empty). Outpost and stronghold, now armed, should be re-play-tested with Luna/Sonnet: expect lower scores than before for agents that build duos inside the ring's range (about 14-20 tiles from the ring).
-The attack maps also have no ground spawn (`spawn_points: 0`), so `BaseBuilderAI` computes no unit path to avoid, and `waves: false` means the enemy never sends wave units (vanilla attack maps usually run waves too); both are design choices, left as they are.
+### Official-map attack scenarios
+
+Set `core-v1` holds `attack/fungal-pass` (easy) and `attack/perilous-harbor` (hard). Both load the official map (`map: serpulo/<name>`), keep the enemy as shipped (turrets, ammo, wave timer; no `buildAi`/`rtsAi`/`cheat`; team rules set only
+`infiniteResources` for the wave team, the explicit form of what `Gamemode.attack` does, spec "Engine quirk") and change the **player side only**: a siege loadout (ripples need titanium and graphite), `enemyCoreBuildRadius: 200`
+(25 tiles; the maps' own 300 = 37 tiles would put every site that a ripple (36 tiles) could use inside the exclusion), `disableWorldProcessors` (tutorial logic holds the wave timer behind objectives), `limitMapArea: false` and, for Perilous Harbor,
+`winWave: 0` (the sector is won by waves, the scenario by destroying all cores). The win condition is **all enemy cores destroyed**; briefings state the real base, the wave timer and the loadout. Scoring is moving to pass/fail plus tool calls (owner decision), reference bots are
+shelved: `fungal-pass` keeps the one that exists as an optional regression test (`test_reference_bot_scores_and_replays_exactly`), `perilous-harbor` has idle-only baselines.
+
+| Scenario | Enemy base (as shipped) | Limit | Bot |
+| --- | --- | --- | --- |
+| `attack/fungal-pass` | 2 cores (shard at (77,125), foundation at (130,205)), ~35 turrets (17 duos, 11 scatters, hails, scorches); waves from tick 24,000 every 12,000 | 108,000 ticks, 400 turns | 4 ripple stages; wins at about tick 60,500 (raw 1.44-1.54) |
+| `attack/perilous-harbor` | 3 foundation cores ((211,51), (157,290), (60,268)), ~120 turrets (85 scatters, salvos, lancers, arcs, ripples, hails), ground spawns at (47,224) and (201,328), enemy units attack the lone own core from about tick 20,000; waves from tick 36,000 every 5,400 | 216,000 ticks, 600 turns | none: the siege plan (6 stages) is computed, but the home guard of the bot did not hold against the enemy units (core lost at tick 27,900) |
+
+**Dropped candidate: Frontier.** Its enemy base is dormant: every one of the ~140 enemy turrets has `enabled == false` from the load (the map is saved that way; world processors on or off, the turrets stay disabled for 40,000 ticks and no wave ever comes),
+so a ripple siege "wins" in 10,000 ticks against turrets that never fire. Not usable until it is known what wakes the base in the shipped game.
+
+**Why artillery stages.** Every shipped turret out-ranges or equals what a starting base can field except the ripple (36.25 tiles; duo 20, hail 29.4, scatter 27.5 (air only), salvo 23.8, lancer 20.6), and anti-air turrets kill the flying builder
+within seconds. The reference bots (`mdb/attack_bots.py`, `staged_siege_bot`) therefore follow a *siege plan* computed offline by `engine/scripts/plan_siege.py` from the loaded map (enemy turret positions and ranges from `debug_turrets`, free tiles from
+`debug_scan`): each stage is a builder hover point outside every air-capable enemy turret, a cluster of 3-4 ripple sites outside every ground-capable one, a flight route that avoids air-capable turrets, and the turrets that must die for
+the next stage to be safe (the last stage of a core reaches the core). The bot builds 4 duos and 2 ripples at home first (the waves), then per stage: fly the route, build the ripples, hand-feed graphite (fly home along the route, take 50, fly back, give),
+wait for the stage's targets (or the core) to die, take the ripples down for a refund. It waits while enemy units stand on its route and uses only public tools. Plans are pasted into `SIEGE_PLANS`; regenerate after editing a scenario's rules:
+`uv run engine/scripts/plan_siege.py fungalPass ripple --n 4 --min-core 27 --rules '{"fog":false,"disableWorldProcessors":true}'`.
+
+**Not solved (open, for the owner).** The planner (`engine/scripts/plan_siege.py`, bot module `mdb/attack_bots.py`) finds no safe artillery site for the strong official bases: `saltFlats`, `overgrowth`, `extractionOutpost`, `mycelialBastion`, three of four cores of `atolls` (nuclei ringed by hails, ripples and salvos
+that cover every ring site), and it reaches two of three cores of `infestedCanyons` even when accepting duels with up to six enemy hails/ripples. Those maps need an economy and an army (or kill-order play against overlapping ranges), which
+no reference bot here does; a hard tier needs a different reference strategy. Also noted: the unit cap is 16 per unit type (`debug_spawn` 30 daggers leaves 16), which is why a pure unit rush cannot kill even Fungal Pass's second core; and the
+wave daggers shoot down a builder crossing their path, so remote logistics on Fungal Pass slows down after tick 24,000.
 
 ### Private pack
 
@@ -111,7 +125,7 @@ Each entry stores the seeds, per-seed raw values, mean, the episode ids, a `fing
 | `worker` | the worker sources that decide what actions and steps do: `StepApplication`, `StepConditions`, `ScenarioRules`, `SnapshotExtras`, `ScoreStats`, `actions/**`, `net/*.java` (not observation, spectate or campaign code) |
 
 `tests/test_scenarios.py` fails, naming the stale part, when any of them changed without regenerating the baselines. One edit to a reference bot module invalidates
-every baseline (the bots share helpers); `mdb baseline generate --set core-v1 --seeds 0,1,2` and `--set hard-v1` take about 4 minutes in total.
+every baseline (the bots share helpers); `mdb baseline generate --set core-v1 --seeds 0,1,2` takes a few minutes.
 
 ## Agent-facing rules that scenarios can set
 

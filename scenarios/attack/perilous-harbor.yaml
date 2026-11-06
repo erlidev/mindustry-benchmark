@@ -1,0 +1,37 @@
+id: attack/perilous-harbor
+title: Attack - Perilous Harbor (official map, hard)
+pack: dev
+map: serpulo/perilousHarbor
+mode: attack
+# Official Serpulo map (sector Perilous Harbor) with its shipped enemy bases, turrets, ammo and wave timer; the scenario changes only the player side:
+# a siege loadout, a smaller enemy-core build exclusion, no map-area limit, no sector win wave (the sector is won by waves; here by destroying the cores)
+# and the map's world processors off. The enemy runs no buildAi/rtsAi (as shipped). Hard: three far-apart bases, ~120 turrets, enemy units from early on.
+rules:
+  fog: false
+  disableWorldProcessors: true
+  limitMapArea: false
+  winWave: 0
+  enemyCoreBuildRadius: 200  # world units (25 tiles)
+  loadout: {copper: 8000, lead: 1500, graphite: 5000, titanium: 3000, silicon: 500, metaglass: 200}
+team_rules:
+  crux: {infiniteResources: true}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 216000
+  max_turns: 600
+  max_tool_calls: 6000
+scoring:
+  metric: attack
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Destroy all three enemy cores (team crux, foundation cores at (211,51), (157,290) and (60,268)) on the official Perilous Harbor map. Your foundation
+  core stands alone at (301,109); the nearest enemy core is about 107 tiles away. The bases are as shipped: about 120 turrets (scatters for air, plus
+  salvos, lancers, arcs, hails and ripples), already loaded, and the enemy sends units at your core from early on; the wave timer starts at tick 36,000
+  (every 90 s; ground units from two spawn points, air units from the map edges). The enemy has no builders, so it does not rebuild.
+  Duos reach about 20 tiles, hails 29, scatters (air only) 27, ripples 36; your flying builder is shot down in seconds inside the range of any turret
+  that can hit air. You may not build within 25 tiles of an enemy core. You start with 8,000 copper, 5,000 graphite, 3,000 titanium, 1,500 lead,
+  500 silicon and 200 metaglass. `lookup` gives ranges, costs and ammo; `list_buildings team=enemy` shows the enemy base; `get_map_info` the routes.
+  You win when no enemy core is left; otherwise the episode ends at the 60-minute (216,000 tick) limit or when your core falls.

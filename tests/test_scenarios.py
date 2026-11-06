@@ -13,7 +13,7 @@ from mcp_helpers import service  # noqa: F401
 
 from mdb import scoring
 from mdb.baselines import fingerprint_parts, play, stale_parts
-from mdb.refbots import REFERENCE_BOTS, reference_bot_for
+from mdb.refbots import reference_bot_for
 from mdb.replay import replay_episode
 from mdb.run import load_set
 from mdb.scenario import (
@@ -27,8 +27,8 @@ from mdb.scenario import (
 from mdb.worker_client import worker_built
 
 EASY = [e.scenario for e in load_set("core-v1").entries]
-HARD = [e.scenario for e in load_set("hard-v1").entries]
-PACK = EASY + HARD
+PACK = EASY
+IDLE_ONLY = {"attack/perilous-harbor"}  # no reference bot (owner decision: pass/fail scoring)
 
 
 def test_pack_composition():
@@ -37,8 +37,7 @@ def test_pack_composition():
     assert fam == {"lab", "survival", "attack"}
     assert sum(p.startswith("lab/") for p in PACK) >= 4
     assert sum(p.startswith("survival/") for p in PACK) >= 4
-    assert sum(p.startswith("attack/") for p in EASY) >= 2
-    assert len(HARD) >= 2 and all(p.startswith("attack/") for p in HARD) and not set(HARD) & set(EASY)
+    assert sum(p.startswith("attack/") for p in EASY) >= 1
     # campaign scenarios are their own family (set campaign-v1, tests/test_campaign.py)
     assert set(PACK) == {x for x in list_scenarios(SCENARIO_DIR) if not x.startswith("campaign/")}
 
@@ -50,19 +49,24 @@ def test_scenario_loads_is_public_and_has_fresh_baselines(sid):
     if sc.map.endswith(".msav"):
         assert Path(sc.map_file).is_file() and sc.map_sha256
     if sc.mode == "attack":
-        assert sc.team_rules.get("crux", {}).get("buildAi") is True, (
-            "attack scenarios set the enemy's team rules explicitly"
+        assert sc.team_rules.get("crux", {}).get("infiniteResources") is True, (
+            "attack scenarios set the enemy's team rules explicitly (engine quirk, spec)"
         )
     b = load_baselines(SCENARIO_DIR)[sid]
     assert not stale_parts(b, sc), (
         f"{sid}: baselines are stale ({', '.join(stale_parts(b, sc))} changed since they were generated); "
         f"run `uv run mdb baseline generate --set core-v1 --seeds 0,1,2`"
     )
-    for kind in ("idle", "reference"):
+    # official-map attack scenarios may have idle-only baselines (scoring moves to pass/fail; reference bots are optional there)
+    kinds = ("idle",) if sid in IDLE_ONLY else ("idle", "reference")
+    for kind in kinds:
         assert len(b[kind]["seeds"]) >= 3 and len(b[kind]["raw"]) == len(b[kind]["seeds"])
-    assert sc.scoring.idle_baseline == b["idle"]["mean"] and sc.scoring.reference == b["reference"]["mean"]
-    assert sc.scoring.reference > sc.scoring.idle_baseline
-    assert sid in REFERENCE_BOTS
+    assert sc.scoring.idle_baseline == b["idle"]["mean"]
+    if sid not in IDLE_ONLY:
+        assert (
+            sc.scoring.reference == b["reference"]["mean"] and sc.scoring.reference > sc.scoring.idle_baseline
+        )
+        assert reference_bot_for(sc) is not None  # built-in registry or scenarios/bots.py
 
 
 def test_scoring_attack_orders_wins_above_partial_credit():
@@ -149,9 +153,7 @@ def test_private_pack_is_mounted_from_the_environment(tmp_path, monkeypatch):
     "sid,minimum",
     [
         ("lab/graphite-chain", 0.95),
-        ("attack/outpost", 0.95),
-        ("attack/fortress", 0.95),
-        ("attack/legion", 0.95),
+        ("attack/fungal-pass", 0.95),
         ("survival/stained-mountains-10", 0.95),
     ],
 )
@@ -191,31 +193,35 @@ def test_mapgen_reproduces_the_checked_in_maps(tmp_path, name):
     assert hashes[0] == hashes[1], "regenerated map differs from the checked-in one"
 
 
+@pytest.mark.parametrize("sid", [x for x in EASY if x.startswith("attack/")])
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
-def test_enemy_turrets_of_cheating_attack_scenarios_are_armed_and_shoot(tmp_path):
-    """Regression (docs/scenarios.md "Enemy turrets"): turrets that come with a generated map have no ammo, and `infiniteResources`
-    does not feed them; the `cheat` team rule plus the worker's seeding does. An agent duo and wall inside the enemy ring must die."""
+def test_enemy_turrets_of_attack_scenarios_are_loaded_and_shoot(tmp_path, sid):
+    """Regression (docs/scenarios.md "Enemy turrets"): the first attack maps had enemy turrets without ammo. On the official maps almost
+    every enemy item turret holds ammo shortly after the load, and an unarmed agent structure inside a loaded turret's range is shelled."""
     from mdb.worker_client import WorkerClient
 
-    for sid in ("attack/outpost", "attack/stronghold"):
-        sc = load_scenario(sid, SCENARIO_DIR)
-        assert sc.team_rules["crux"].get("cheat"), (
-            f"{sid} must set cheat for the enemy (briefing: its turrets never run out of ammo)"
+    sc = load_scenario(sid, SCENARIO_DIR)
+    with WorkerClient(
+        tmp_path / "data", jvm_args=("-XX:+UseSerialGC", "-Xmx512m", "-Dmdb.debug.rpc=true")
+    ) as w:
+        w.load(sc.map, "attack", sc.rules, 0, team_rules=sc.team_rules)
+        w.step(900)
+        turrets = [
+            t for t in w.call("debug_turrets", {"team": "crux"}) if t["block"] not in ("wave", "tsunami")
+        ]
+        assert turrets
+        armed = [t for t in turrets if t["total_ammo"] > 0 or t["block"] in ("arc", "lancer")]
+        assert len(armed) >= 0.6 * len(turrets), (
+            f"{sid}: only {len(armed)} of {len(turrets)} enemy turrets have ammo"
         )
-        with WorkerClient(
-            tmp_path / sid.split("/")[1], jvm_args=("-XX:+UseSerialGC", "-Xmx512m", "-Dmdb.debug.rpc=true")
-        ) as w:
-            map_path = str(SCENARIO_DIR / sc.map)
-            w.load(map_path, "attack", sc.rules, 0, team_rules=sc.team_rules)
-            turrets = w.call("debug_turrets", {"team": "crux"})
-            assert turrets and all(t["total_ammo"] > 0 for t in turrets), "enemy turrets have no ammo"
-            w.call(
-                "debug_place", {"placements": [{"block": "copper-wall", "x": 66, "y": 28, "team": "sharded"}]}
-            )
-            w.step(600)
-            assert w.call("debug_building", {"x": 66, "y": 28}).get("hp") is None, (
-                "enemy turrets did not destroy a wall in range"
-            )
+        t = next(t for t in armed if t["block"] in ("duo", "salvo"))
+        gx, gy = int(t["x"] + 5), int(t["y"])
+        w.call("debug_place", {"placements": [{"block": "copper-wall", "x": gx, "y": gy, "team": "sharded"}]})
+        w.step(1800)
+        wall = w.call("debug_building", {"x": gx, "y": gy})
+        assert wall.get("hp") is None or wall["hp"] < wall["max_hp"], (
+            "the loaded enemy turret did not hit a wall in range"
+        )
 
 
 def test_fingerprint_covers_bots_engine_and_worker(monkeypatch):

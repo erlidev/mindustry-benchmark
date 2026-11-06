@@ -145,22 +145,6 @@ public final class ScenarioRules{
             }catch(Throwable t){
                 throw bad("invalid_rules", "team_rules." + e.key + ": " + Strings.getSimpleMessage(t), null);
             }
-            if(team.rules().cheat) seedCheatTurrets(team);
-        }
-    }
-
-    /**
-     * A turret of a team with {@code TeamRule.cheat} never uses up ammo ({@code Turret.java:685} {@code useAmmo}) but
-     * needs one ammo entry to start shooting ({@code hasAmmo}). The engine adds that first item in
-     * {@code ItemTurretBuild.onProximityAdded} (ItemTurret.java:106-111), which runs when the building is placed. Turrets that come
-     * with the map were placed before the team rule existed, so they have none and never fire; add it here. Buildings the team builds
-     * later (buildAi rebuilds) get theirs from the engine because the rule is set by then. Ammo: the first ammo type of the block.
-     */
-    private static void seedCheatTurrets(Team team){
-        for(mindustry.gen.Building b : team.data().buildings){
-            if(b instanceof mindustry.world.blocks.defense.turrets.ItemTurret.ItemTurretBuild t && !t.hasAmmo() && t.cheating() && t.block instanceof mindustry.world.blocks.defense.turrets.ItemTurret it && it.ammoTypes.size > 0){
-                t.handleItem(t, it.ammoTypes.keys().next());
-            }
         }
     }
 

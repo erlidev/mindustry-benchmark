@@ -601,18 +601,6 @@ REFERENCE_BOTS: dict[str, Bot] = {
     "lab/graphite-chain": lab_graphite_bot,
     "lab/silicon-power": lab_silicon_bot,
     "lab/power-grid": lab_power_bot,
-    "attack/outpost": siege_bot(
-        hail_sites=[(x, y) for x in (57, 58) for y in (23, 25, 27, 29, 31)], stand=(36, 28), core=(14, 28)
-    ),
-    "attack/stronghold": siege_bot(
-        hail_sites=[(x, y) for x in (56, 57, 58) for y in (22, 24, 26, 28, 30, 32)],
-        stand=(36, 28),
-        core=(14, 28),
-    ),
-    "attack/fortress": fortress_bot(hail_sites=[(x, y) for x in (57, 58) for y in (23, 25, 27, 29, 31)]),
-    "attack/legion": fortress_bot(
-        hail_sites=[(x, y) for x in (57, 58) for y in (23, 25, 27, 29, 31)], defend=True, wait_ticks=120
-    ),
     "survival/frozen-forest-15": survival_generic_bot(),
     "survival/craters-12": survival_generic_bot(walls_on=True, hand_duos=10),
     "survival/stained-mountains-10": survival_generic_bot(walls_on=True, hand_duos=10),

@@ -241,9 +241,13 @@ def _bot_sources(scenario: Any) -> list[bytes]:
     import inspect
     from pathlib import Path
 
-    from . import refbots, refplan
+    from . import attack_bots, refbots, refplan
 
-    out = [_code(Path(refbots.__file__).read_bytes()), _code(Path(refplan.__file__).read_bytes())]
+    out = [
+        _code(Path(refbots.__file__).read_bytes()),
+        _code(Path(refplan.__file__).read_bytes()),
+        _code(Path(attack_bots.__file__).read_bytes()),
+    ]
     gz = [idle_bot, ground_zero_layout, _present, reference_bot]  # the ground-zero bot lives in this module
     out.append(_code("".join(inspect.getsource(f) + "\n" for f in gz)) + repr(sorted(COST.items())).encode())
     if scenario.path:
