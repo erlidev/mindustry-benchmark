@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from . import reference
 from .api_types import ApiError
 
 
@@ -390,7 +391,7 @@ def r_episode_status(d: dict[str, Any]) -> str:
 
 def r_server_info(d: dict[str, Any]) -> str:
     e = d.get("engine", {})
-    return f"Mindustry {e.get('version')} commit {str(e.get('engine_commit'))[:9]} content {str(e.get('content_hash'))[:12]} | benchmark {d.get('benchmark_revision')} | {d.get('api')} | scenario {d.get('scenario')} | phase {d.get('phase')}"
+    return f"Mindustry {e.get('version')} commit {str(e.get('engine_commit'))[:9]} content {str(e.get('content_hash'))[:12]} | benchmark {d.get('benchmark_revision')} | {d.get('api')} | reference {d.get('reference', {}).get('version')} {d.get('reference', {}).get('hash')} | scenario {d.get('scenario')} | phase {d.get('phase')}"
 
 
 def r_resign(d: dict[str, Any]) -> str:
@@ -463,6 +464,9 @@ _RENDERERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "validate_mlog": r_validate_mlog,
     "read_processor": r_read_processor,
 }
+
+
+_RENDERERS.update(dict.fromkeys(reference.TOOL_NAMES, r_text))
 
 
 def render(tool: str, d: dict[str, Any]) -> str:

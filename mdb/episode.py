@@ -22,7 +22,7 @@ from typing import Any
 
 import jsonschema
 
-from . import manual, render
+from . import manual, reference, render
 from .api_types import ApiError, ToolResult, cap_untrusted
 from .runlog import RunLog
 from .scenario import Scenario
@@ -382,6 +382,8 @@ class Episode:
         if not tool.free:
             slot.turn_calls += 1
         handler = getattr(self, f"_t_{name}", None)
+        if handler is None and name in reference.TOOL_NAMES:
+            handler = self._reference_tool(name)
         if handler is None:
             raise ApiError("not_available", f"tool '{name}' is not available in this build")
         out = handler(slot, args)
@@ -410,6 +412,7 @@ class Episode:
             "api": API_VERSION,
             "benchmark_revision": self._engine_summary().get("benchmark_revision", "mdb-1.0"),
             "content_hash": self._engine_summary().get("content_hash"),
+            "reference": reference.reference_identity(),
             "scenario": self.scenario.id,
             "phase": self.phase,
             "mcp_protocol": self.mcp_protocol_info(),
@@ -549,19 +552,14 @@ class Episode:
             ) from None
         return {"topic": topic, "text": text}
 
-    def _t_mlog_reference(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
-        try:
-            items, text = manual.mlog_ref(args.get("instruction"))
-        except KeyError as e:
-            raise ApiError(
-                "unknown_instruction",
-                f"no instruction '{args.get('instruction')}' for normal processors",
-                did_you_mean=e.args[0],
-            ) from None
-        return {"instructions": items, "text": text}
+    def _reference_tool(self, name: str) -> Callable[[Slot, dict[str, Any]], dict[str, Any]]:
+        """Knowledge tools (lookup, read_manual, ...): read-only, no worker call; rules_summary reads this episode's rules."""
 
-    def _t_lookup(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
-        return self.worker.call("lookup", {"name": args["name"]})
+        def run(slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
+            rules = self.load_info.get("rules", {}) if isinstance(self.load_info, dict) else {}
+            return reference.call(name, args, reference.Ctx(rules=rules))
+
+        return run
 
     # ------------------------------------------------------------------ observation tools
 

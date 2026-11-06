@@ -122,9 +122,8 @@ def test_play_a_few_turns_over_mcp(service, episode):  # noqa: F811
     assert (
         o["build"].structured_content["footprint"]["mechanical-drill"].startswith("origin is the bottom-left")
     )
-    assert (
-        o["look"].structured_content["range_tiles"] > 5 and "copper" in o["look"].structured_content["ammo"]
-    )
+    look = o["look"].structured_content
+    assert look["range_tiles"] > 5 and any(a["ammo"] == "copper" and a["dps"] > 20 for a in look["ammo"])
     assert (
         o["look2"].structured_content["size"] == 2 and o["look2"].structured_content["cost"]["copper"] == 12
     )

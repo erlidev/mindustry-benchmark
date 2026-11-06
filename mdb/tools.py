@@ -480,14 +480,6 @@ TOOLS: tuple[ToolDef, ...] = (
         "mlog",
         free=True,
     ),
-    ToolDef(
-        "mlog_reference",
-        "Syntax of one mlog instruction, or all 28 available to normal processors.",
-        _obj({"instruction": _s()}),
-        _out(),
-        "mlog",
-        free=True,
-    ),
     # ---------------------------------------------------------------- notes / manual
     ToolDef(
         "notes_read",
@@ -513,15 +505,12 @@ TOOLS: tuple[ToolDef, ...] = (
         "reference",
         free=True,
     ),
-    ToolDef(
-        "lookup",
-        "Basic stats of a block, item or unit by name (cost, size, health, range).",
-        _obj({"name": _s()}, ["name"]),
-        _out(),
-        "reference",
-        free=True,
-    ),
 )
+
+# Reference tools (mdb/reference_tools.py) replace the old lookup / mlog_reference; imported here, after ToolDef and the schema helpers exist.
+from .reference_tools import REFERENCE_TOOL_NAMES, REFERENCE_TOOLS  # noqa: E402
+
+TOOLS = TOOLS + REFERENCE_TOOLS
 
 TOOL_BY_NAME = {t.name: t for t in TOOLS}
 
@@ -572,7 +561,8 @@ _READ_ONLY = frozenset(
     {
         "server_info", "episode_status", "get_status", "get_map_info", "observe_region", "find_ores", "list_buildings",
         "inspect", "list_units", "power_graphs", "wave_info", "minimap", "read_processor", "validate_mlog",
-        "mlog_reference", "notes_read", "api_manual", "lookup",
+        "mlog_reference", "notes_read", "api_manual", "lookup", "reference_index", "read_manual", "list_content",
+        "search_reference", "recipe_graph", "compare", "rules_summary",
     }
 )  # fmt: skip
 _DESTRUCTIVE = frozenset({"resign", "deconstruct", "notes_write"})
@@ -628,3 +618,7 @@ POST_FINISH_OK = frozenset(
         "notes_read",
     }
 )
+
+# The knowledge tools are read-only and need no game state, so they work before get_briefing and after the episode ends.
+PRE_JOIN_OK = PRE_JOIN_OK | REFERENCE_TOOL_NAMES
+POST_FINISH_OK = POST_FINISH_OK | REFERENCE_TOOL_NAMES
