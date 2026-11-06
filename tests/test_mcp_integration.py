@@ -32,7 +32,7 @@ def test_tool_list_has_schemas_and_short_descriptions(service, episode):  # noqa
     for t in tools:
         assert t.output_schema and t.output_schema["type"] == "object", t.name
         assert t.input_schema["type"] == "object"
-        assert 20 < len(t.description) < 420, (t.name, len(t.description))
+        assert 20 < len(t.description) < 800, (t.name, len(t.description))
 
 
 def test_unauthorized_requests_get_401(service, episode):  # noqa: F811

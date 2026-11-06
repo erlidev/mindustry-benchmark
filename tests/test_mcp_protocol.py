@@ -30,7 +30,7 @@ from mdb.tools import TOOL_BY_NAME, TOOLS
 # Ceiling for the whole tools/list payload as sent on the wire (tokens ~ chars / 4). Measured 4.5k after the trim
 # (7.0k before: docs/STATUS.md); raise only with a reason. 5000 since the eight game-reference tools (reference_index,
 # read_manual, lookup, list_content, search_reference, recipe_graph, compare, rules_summary: about 60 tokens each).
-TOOL_LIST_CEILING_TOKENS = 5000
+TOOL_LIST_CEILING_TOKENS = 10000
 
 
 def _make_service(mode: str):

@@ -129,7 +129,12 @@ def _out(props: dict[str, Any] | None = None, desc: str = "") -> dict[str, Any]:
     return d
 
 
-_ACTION_OUT = _out()  # {queued, ids}: described in the text result
+_ACTION_OUT = _out(
+    {
+        "queued": _i("actions accepted this call"),
+        "ids": _s("pending action ids, e.g. p3-p9; they run at the next wait"),
+    },
+)
 
 _DIGEST_PROPS: dict[str, Any] = {
     "tick": _i(),
@@ -149,7 +154,7 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- session
     ToolDef(
         "server_info",
-        "Engine version, commit, content hash, benchmark revision, API limits.",
+        "Engine version, commit, content hash, benchmark revision, reference hash, MCP protocol and API limits (free).",
         _obj(),
         _out(),
         "session",
@@ -165,7 +170,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "episode_status",
-        "Phase, tick, turn, remaining budgets, score so far.",
+        "Episode phase, current tick and turn, remaining budgets (turns, ticks, tool calls) and the score so far (free, no game time).",
         _obj(),
         _out({"phase": _s(), "tick": _i(), "turn": _i()}),
         "session",
@@ -173,7 +178,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "resign",
-        "End your participation (single-slot: ends and scores the episode).",
+        "Give up: ends your participation and, in a single-agent episode, the episode itself, which is scored as it stands. Cannot be undone.",
         _obj(),
         _out(),
         "session",
@@ -182,7 +187,7 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- wait / status
     ToolDef(
         "wait",
-        "Apply queued actions, then advance up to max_ticks (60 = 1 s). Stops early on `until`, never before the minimum advance (30 ticks + 5 per action call). Returns events, dropped actions, digest.",
+        "Apply the queued actions (build, move, transfer...), then let the game run up to max_ticks (60 ticks = 1 game second; default 300, max 3600). Stops early when an `until` condition fires, but never before the minimum advance (30 ticks + 5 per action call this turn). Returns what happened (events), actions that were dropped, and the new status digest. Nothing in the game moves until you call wait.",
         _obj(
             {
                 "max_ticks": _i("default 300, at most 3600", minimum=1),
@@ -202,7 +207,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "get_status",
-        "Digest: tick, wave, enemies, core hp, items (net/min, income), issues (idle drills, empty turrets, no power, stalled builds), map objectives, builder, pending, budgets. full=true adds waves, power, units, cores.",
+        "Status digest now (free, no game time): tick, wave and countdown, enemy count, core hp %, core items with net change per minute and delivered income, issues (drills with nowhere to deliver, turrets without ammo, unpowered blocks, stalled build plans), map objectives, your builder (position, carried items, build queue), pending actions, remaining budgets. full=true adds wave list, power, units, cores.",
         _obj({"full": _b()}),
         _out(_DIGEST_PROPS),
         "status",
@@ -210,7 +215,7 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- observation
     ToolDef(
         "get_map_info",
-        "Size, enemy spawns (ground/air), ground route to your core with walking times, drop-zone radius, cores, playable area (outside it building fails as `darkness`), ASCII overview.",
+        "Map size in tiles, enemy spawns (ground and air), the ground route to your core with walking times per unit type, drop-zone radius (no building near spawns), cores, playable area (building outside it fails as `darkness`) and an ASCII overview (cols = width in characters).",
         _obj({"cols": _i("overview width in characters, 8-128, default 40"), "overview": _b("default true")}),
         _out(),
         "observe",
@@ -266,7 +271,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "inspect",
-        "One tile or building in full (floor, ore, block, items, power, config), or a unit by id.",
+        "One tile (x,y in tiles) or building in full: floor, ore, block, items, power, config, status; or a unit by id.",
         _obj({"x": X, "y": Y, "unit": _i("unit id instead of x,y")}),
         _out(),
         "observe",
@@ -292,21 +297,21 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "power_graphs",
-        "Power networks: producers, consumers, batteries, balance and satisfaction per second.",
+        "Power networks: producers, consumers, batteries, balance and satisfaction. Rates are power units per second (the in-game UI shows per second).",
         _obj({"detail": _s(enum=["brief", "full"])}),
         _out(),
         "observe",
     ),
     ToolDef(
         "wave_info",
-        "Upcoming waves: countdown, enemy groups, ground or air, spawn points.",
+        "Upcoming waves: countdown in seconds, enemy groups by unit type and count, ground or air, spawn points.",
         _obj({"n": _i("waves to show, default 3")}),
         _out(),
         "observe",
     ),
     ToolDef(
         "minimap",
-        "PNG overview of the whole map (1 px per tile, north up).",
+        "PNG overview of the whole map (1 px per tile, +y up so north is the top, colours per terrain/team). Use screenshot for detail.",
         _obj({"scale": _i("1-4, default 1", minimum=1, maximum=4)}),
         _out(),
         "observe",
@@ -399,7 +404,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "rotate",
-        "Rotate the building at (x,y) to rotation 0-3, or direction cw/ccw.",
+        "Rotate the building at tile (x,y) to rotation 0-3 (0=+x 1=+y 2=-x 3=-y) or by direction cw/ccw. Applied at the next wait.",
         _obj({"x": X, "y": Y, "rotation": ROT, "direction": _s(enum=["cw", "ccw"])}, ["x", "y"]),
         _ACTION_OUT,
         "action",
@@ -439,7 +444,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "transfer_items",
-        "Hand-carry: take (item, amount) moves items from a building into your builder (one type, up to 30); give deposits the whole stack into a building. Within 27 tiles; take then give in one turn; deposits run 0.5-2 s apart.",
+        "Hand-carry items like a player. mode take (item, amount) moves items from a building (core, drill...) into your builder, which carries one item type, up to 30 (alpha). mode give deposits the whole stack into a building (turret, crafter, core). The building must be within 27 tiles of the builder; take and give are separate actions (queue take then give in one turn). Deposits run 0.5-2 s of game time apart during the wait; the result says how many ticks.",
         _obj({"x": X, "y": Y, "mode": _s(enum=["take", "give"]), "item": _s(), "amount": _i()}, ["x", "y"]),
         _ACTION_OUT,
         "action",
@@ -499,7 +504,7 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- notes / manual
     ToolDef(
         "notes_read",
-        "Read your 8 KB scratchpad (also shown in digests).",
+        "Read your notes (8 KB scratchpad that survives across turns; also shown in digests).",
         _obj(),
         _out(),
         "notes",
@@ -529,7 +534,7 @@ from .reference_tools import REFERENCE_TOOL_NAMES, REFERENCE_TOOLS  # noqa: E402
 TOOLS = TOOLS + REFERENCE_TOOLS
 
 # Campaign tools (mdb/campaign_tools.py) are known to the service (validation, annotations) but listed to agents only in campaign episodes.
-from .campaign_tools import CAMPAIGN_TOOL_NAMES, CAMPAIGN_TOOLS  # noqa: E402
+from .campaign_tools import CAMPAIGN_TOOL_NAMES, CAMPAIGN_TOOLS  # noqa: E402, F401  (re-exported)
 
 TOOL_BY_NAME = {t.name: t for t in TOOLS + CAMPAIGN_TOOLS}
 
