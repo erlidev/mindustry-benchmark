@@ -92,3 +92,33 @@ fails when a scenario or map changed without regenerating its baselines. Regener
 * Reference bots (`REFERENCE_BOTS`) are *layout runners*: a fixed priority list of build steps with exact coordinates (labs), a terrain planner
   (`refplan.py`: copper field + belt + router chains with duos beside the routers; survival), or a hail battery hand-fed with graphite (attack). They use only
   public tools, rebuild what is destroyed, and are not tuned beyond "reasonable". Their scores are the 1.0 of the scale; stronger play is the superhuman margin.
+
+## Campaign scenarios (`mode: campaign`, set `campaign-v1`)
+
+Spec "Campaign mode"; code `mdb/campaign.py` (episode, scoring, checkpoints), `mdb/campaign_tools.py`, `mdb/campaign_replay.py`,
+`mdb/campaign_bots.py` (picked up through `scenarios/bots.py`), worker `mdb.worker.campaign`. The agent plays the real Serpulo campaign;
+the episode owns a data directory (`runs/<episode>/data`: `settings.bin` + `saves/`) and a worker JVM started with `--campaign`.
+
+| Scenario | Start | Goal | Budget |
+| --- | --- | --- | --- |
+| `campaign/serpulo-full` | fresh data directory | ladder of the 29 named sectors (weight = max(1, difficulty)) 0.8 + tech tree fraction 0.2 | 20 game hours (4,320,000 ticks), 3000 turns, 30,000 calls |
+| `campaign/ch1-ground-zero` | fresh | capture groundZero 0.5, base on frozenForest 0.25, six tech nodes 0.25 | 60 game minutes |
+| `campaign/ch2-frozen-forest` | checkpoint `ch1-done` | capture frozenForest 0.7, four tech nodes 0.3 | 90 game minutes |
+
+`campaign:` block (YAML): `planet: serpulo`, `checkpoint: checkpoints/<name>` (a directory under the scenario root), `ladder: all | [preset names] | none`,
+`reach: [preset names]` (a base exists there), `tech: all | [node names] | none`, `weights: {ladder, reach, tech}`. Score = weighted mean of the component
+fractions (0-1); `score.components` lists what was reached, `tie_breaks.ticks_used` is the campaign time (fewer is better). The hidden community presets
+(46 `sector-serpulo-<id>` maps plus cruxscape, fallenVessel, geothermalStronghold = 49) never count: no tech node and no ladder entry.
+Campaign time is the sum of the ticks played in all sectors (`Engine.tickOffset`); time spent in a sector the agent left is not simulated except the
+universe turns that add production to the other bases.
+
+**Checkpoints** are copies of `settings.bin` + `saves/sector-*.msav` under `scenarios/checkpoints/<name>/` with a `checkpoint.json` (sha256). Publish one from a
+finished campaign episode: `uv run mdb campaign checkpoint <episode> <name>`; `ch1-done` was made from the chapter-1 reference bot. The episode copies the
+checkpoint into its data directory and also keeps the copy as `runs/<episode>/campaign-start/` so that `mdb replay` does not depend on the published one.
+
+**Replay.** `campaign.jsonl` logs every state-changing campaign call (`research`, `launch`, `mine`) with the turn it happened after; `mdb replay` restores
+`campaign-start/` into a fresh JVM, re-runs `campaign_start` and interleaves those calls with `actions.jsonl`, comparing keyframe hashes, the final state
+hash, the campaign score inputs and the score.
+
+**Baselines.** `idle` = waits only; `reference` exists for ch1 (the Ground Zero tutorial: hand-mine, research, drills + routers + duos, scatter, 10 waves,
+launch). The fingerprint of a campaign baseline has an extra `campaign` part (worker campaign sources, campaign modules, checkpoint hash).
