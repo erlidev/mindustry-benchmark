@@ -392,7 +392,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     rp.set_defaults(fn=lambda a: __import__("mdb.replay", fromlist=["cmd_replay"]).cmd_replay(a))
 
-    lb = sub.add_parser("leaderboard", help="aggregate results bundles: means, 95%% bootstrap CIs, margins, efficiency")
+    sp = sub.add_parser(
+        "spectate",
+        help="spectator lobby: watch live and finished episodes with the official v160.7 client (docs/spectating.md)",
+    )
+    sp.add_argument(
+        "--lobby-port",
+        type=int,
+        default=6567,
+        help="lobby TCP/UDP port (6567 = the client's LAN discovery port)",
+    )
+    sp.add_argument(
+        "--public-host", help="address clients use to reach mirrors (default: this machine's site-local IPv4)"
+    )
+    sp.add_argument(
+        "--mirror-speed", type=float, default=1.0, help="initial replay speed of new mirrors (1, 2 or 4)"
+    )
+    sp.add_argument(
+        "--idle-exit",
+        type=float,
+        default=30.0,
+        help="seconds after the last spectator left before a mirror stops",
+    )
+    sp.add_argument("--mirror-xmx", default="512m", help="heap of each mirror JVM")
+    sp.add_argument("--debug", action="store_true")
+    sp.set_defaults(fn=lambda a: __import__("mdb.spectate", fromlist=["cmd_spectate"]).cmd_spectate(a))
+
+    lb = sub.add_parser(
+        "leaderboard", help="aggregate results bundles: means, 95%% bootstrap CIs, margins, efficiency"
+    )
     lb.add_argument("bundles", nargs="+", help="results/<bundle> directories")
     lb.add_argument("--format", choices=["markdown", "json"], default="markdown")
     lb.add_argument("--out", help="also write leaderboard.md and leaderboard.json into this directory")
