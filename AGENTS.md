@@ -64,12 +64,13 @@ The dev machine has ~6 GB free RAM and agents may run concurrently. Cap worker h
 most 2 worker JVMs at once in tests, limit Gradle (`org.gradle.jvmargs=-Xmx1g`, `--max-workers=2`, stop
 daemons when done), and never leave JVMs or daemons running.
 
-## Gameplay play-tests with Claude
+## Gameplay play-tests
 
-When launching a Claude session to play an episode (e.g. `claude -p` with the MCP server attached), default to
-Sonnet 5.5 at medium effort (`--model claude-sonnet-5-5 --effort medium`). Do not use Opus for
-play-tests unless the owner asks; it is too expensive. Set the auto-compact window to 400k tokens
-(`--autocompact 400000`) for play-tests; this is a testing setting, not a benchmark rule.
+Default play-test agent: **Codex with GPT-6 Luna at high effort** — weaker than Sonnet, so it shows more clearly
+whether a change (screenshots, digest hints, briefings) actually helps a model:
+`uv run mdb play codex --model gpt-6-luna -- -c 'model_reasoning_effort="high"' --json` (see docs/playtest.md).
+When a Claude play-test is needed, use Sonnet 5.5 at medium effort with `--autocompact 400000`; never Opus unless
+the owner asks. Compare before/after on the same scenario and seed where possible.
 
 ## Conventions
 
