@@ -176,40 +176,88 @@ def cmd_mcp_stdio(args: argparse.Namespace) -> int:
         sys.exit("--token (or MDB_SLOT_TOKEN) is required")
 
     async def run() -> None:
-        http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=httpx2.Timeout(600))
-        async with Client(streamable_http_client(args.url, http_client=http)) as upstream:
+        loop = asyncio.get_running_loop()
+        out_lock = asyncio.Lock()
+        state: dict[str, str | None] = {"version": None}
 
-            async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
-                return types.ListToolsResult(tools=(await upstream.list_tools()).tools)
+        async def emit(obj: Any) -> None:
+            async with out_lock:
+                sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
+                sys.stdout.flush()
 
-            async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
-                return await upstream.call_tool(params.name, dict(params.arguments or {}))
+        def rpc_error(mid: Any, code: int, msg: str) -> dict[str, Any]:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": msg}}
 
-            async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
-                return types.ListResourcesResult(resources=(await upstream.list_resources()).resources)
+        async def forward(http: httpx.AsyncClient, msg: Any) -> None:
+            hdrs = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+            if state["version"]:
+                hdrs["MCP-Protocol-Version"] = state["version"]
+            is_req = isinstance(msg, dict) and "method" in msg and "id" in msg
+            mid = msg.get("id") if isinstance(msg, dict) else None
+            try:
+                r = await http.post(args.url, content=json.dumps(msg), headers=hdrs)
+            except httpx.HTTPError as e:
+                if is_req:
+                    await emit(rpc_error(mid, -32603, f"cannot reach {args.url}: {e}"))
+                return
+            if r.status_code in (202, 204) or not r.content:
+                return
+            ctype = r.headers.get("content-type", "")
+            bodies: list[Any] = []
+            if "text/event-stream" in ctype:
+                for line in r.text.splitlines():
+                    if line.startswith("data:") and line[5:].strip():
+                        bodies.append(json.loads(line[5:]))
+            else:
+                try:
+                    bodies.append(r.json())
+                except ValueError:
+                    if is_req:
+                        await emit(
+                            rpc_error(mid, -32603, f"HTTP {r.status_code} from {args.url}: {r.text[:200]}")
+                        )
+                    return
+            for b in bodies:
+                for m in b if isinstance(b, list) else [b]:
+                    if not isinstance(m, dict) or (
+                        "result" not in m and "error" not in m and "method" not in m
+                    ):
+                        if is_req:
+                            await emit(
+                                rpc_error(
+                                    mid, -32603, f"HTTP {r.status_code} from {args.url}: {str(m)[:200]}"
+                                )
+                            )
+                        continue
+                    if isinstance(m.get("result"), dict) and isinstance(
+                        m["result"].get("protocolVersion"), str
+                    ):
+                        state["version"] = m["result"]["protocolVersion"]
+                    await emit(m)
 
-            async def on_list_resource_templates(ctx: Any, params: Any) -> types.ListResourceTemplatesResult:
-                tmpl = (await upstream.list_resource_templates()).resource_templates
-                return types.ListResourceTemplatesResult(resource_templates=tmpl)
+        async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=600) as http:
+            tasks: set[asyncio.Task[None]] = set()
+            while True:
+                line = await loop.run_in_executor(None, sys.stdin.readline)
+                if not line:
+                    break
+                if not line.strip():
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    await emit(rpc_error(None, -32700, "parse error"))
+                    continue
+                if isinstance(msg, dict) and msg.get("method") == "initialize":
+                    await forward(http, msg)  # settle the revision before anything pipelined behind it
+                    continue
+                t = asyncio.create_task(forward(http, msg))
+                tasks.add(t)
+                t.add_done_callback(tasks.discard)
+            if tasks:
+                await asyncio.gather(*tasks)
 
-            async def on_read_resource(ctx: Any, params: types.ReadResourceRequestParams) -> Any:
-                return types.ReadResourceResult(contents=(await upstream.read_resource(params.uri)).contents)
-
-            init = upstream.initialize_result if hasattr(upstream, "initialize_result") else None
-            instr = getattr(init, "instructions", None)
-            server = Server(
-                "mindustry-benchmark-stdio",
-                instructions=instr,
-                on_list_tools=on_list_tools,
-                on_call_tool=on_call_tool,
-                on_list_resources=on_list_resources,
-                on_list_resource_templates=on_list_resource_templates,
-                on_read_resource=on_read_resource,
-            )
-            async with stdio_server() as (r, w):
-                await server.run(r, w, server.create_initialization_options())
-
-    anyio.run(run)
+    asyncio.run(run())
     return 0
 
 

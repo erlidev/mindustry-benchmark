@@ -399,7 +399,7 @@ class Service:
 
     async def serve(self) -> None:
         agent_cfg = uvicorn.Config(
-            build_agent_app(self.manager, self.host),
+            build_agent_app(self.manager, self.host, self.protocol),
             host=self.host,
             port=self.port,
             log_level="warning",
