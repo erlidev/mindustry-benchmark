@@ -17,11 +17,13 @@ public class Main{
         System.setOut(System.err);
 
         String dataDir = null;
+        boolean campaign = false;
         Log.LogLevel level = Log.LogLevel.info;
         for(int i = 0; i < args.length; i++){
             switch(args[i]){
                 case "--data-dir" -> dataDir = args[++i];
                 case "--log-level" -> level = Log.LogLevel.valueOf(args[++i]);
+                case "--campaign" -> campaign = true;
                 default -> usage("unknown argument " + args[i]);
             }
         }
@@ -31,6 +33,7 @@ public class Main{
         Log.useColors = false;
         Log.logger = (lvl, text) -> System.err.println("[" + lvl.name().toUpperCase() + "] " + Log.removeColors(text));
 
+        Engine.campaignMode = campaign; // keep settings.bin and saves/ in the data directory (mdb.worker.campaign)
         Engine engine = new Engine(new Fi(new File(dataDir).getAbsoluteFile()));
         try{
             engine.boot();
@@ -40,7 +43,10 @@ public class Main{
             System.exit(3);
         }
 
+        if(campaign) mdb.worker.campaign.Campaign.init(engine);
+
         Rpc rpc = new Rpc(rpcOut);
+        mdb.worker.campaign.CampaignMethods.register(rpc, engine);
         CoreMethods.register(rpc, engine);
         GameplayMethods.register(rpc, engine);
         ContentMethods.register(rpc, engine);
@@ -58,7 +64,7 @@ public class Main{
 
     private static void usage(String msg){
         System.err.println(msg);
-        System.err.println("usage: mdb.worker.Main --data-dir DIR [--log-level debug|info|warn|err]");
+        System.err.println("usage: mdb.worker.Main --data-dir DIR [--campaign] [--log-level debug|info|warn|err]");
         System.exit(2);
     }
 }

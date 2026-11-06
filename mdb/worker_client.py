@@ -89,6 +89,7 @@ class WorkerClient:
         log_level: str = "info",
         default_timeout: float = 120.0,
         startup_timeout: float = 60.0,
+        campaign: bool = False,
     ):
         self.data_dir = Path(data_dir).resolve()
         self.java = java or find_java()
@@ -97,6 +98,7 @@ class WorkerClient:
             tuple(extra.split()) if extra else (jvm_args if jvm_args is not None else DEFAULT_JVM_ARGS)
         )
         self.log_level = log_level
+        self.campaign = campaign  # keep settings.bin + saves/ in the data dir (mdb.campaign)
         self.default_timeout = default_timeout
         self.startup_timeout = startup_timeout
         self.proc: subprocess.Popen[bytes] | None = None
@@ -120,6 +122,7 @@ class WorkerClient:
             str(self.data_dir),
             "--log-level",
             self.log_level,
+            *(["--campaign"] if self.campaign else []),
         ]
 
     def start(self) -> dict[str, Any]:

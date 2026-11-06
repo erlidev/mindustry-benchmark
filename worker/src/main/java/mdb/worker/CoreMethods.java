@@ -118,7 +118,7 @@ public final class CoreMethods{
     }
 
     /** Key rules for the loaded game (full rules JSON is available via a future 'rules' method). */
-    static Jval rulesSummary(){
+    public static Jval rulesSummary(){
         Jval r = Jval.newObject();
         r.put("waves", state.rules.waves);
         r.put("wave_timer", state.rules.waveTimer);
