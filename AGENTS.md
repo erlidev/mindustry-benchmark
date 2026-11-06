@@ -21,7 +21,8 @@ are not implemented; the worker rejects `fog: true`.
 | `docs/` | Design notes, worker RPC contract (`docs/worker-rpc.md`), status/findings logs |
 | `engine/scripts/` | Bootstrap scripts: local JDK, fetch + patch + build Mindustry v160.7 |
 | `engine/patches/` | Determinism/headless patches applied to the engine source, plus the apply tool |
-| `worker/` | Java engine worker (one JVM per episode, JSON-RPC over stdio) |
+| `worker/` | Java engine worker (one JVM per episode, JSON-RPC over stdio); `mdb.worker.refgen` is the reference generator |
+| `reference/` | Checked-in game reference: generated records, tech tree, mlog registry, hand-written `manual/*.md`, `manifest.json` |
 | `mdb/` | Python package: game API service, MCP adapter (`/mcp/v1`), operator CLI `mdb`, scenarios, scoring |
 | `harness/` | Reference harness: fixed prompt, context policy, provider adapters, `models.yaml` (docs/harness.md) |
 | `docker/` | Inspect sandbox (egress-limited) and generic harness container recipe |
@@ -108,6 +109,8 @@ uv run mdb serve --episode survival/ground-zero-15 --seed 3   # service + one ep
 uv run mdb episode create --scenario survival/ground-zero-15 --seed 3   # on a running service: slot token, MCP URL, claude command
 uv run mdb episode list | status <id> | abort <id> | export <id>
 uv run mdb baseline idle|reference --seeds 0,1,2   # scripted bots through the real MCP endpoint (docs/playtest.md)
+engine/scripts/build-reference.sh [--no-verify|--verify-only]   # regenerate reference/ from the engine, run the 2% measurement checks, rewrite manifest.json
+uv run pytest tests/test_reference.py       # reference coverage, manual citations, result-size ceilings, name resolution
 uv run pytest tests/test_service_unit.py tests/test_mcp_integration.py tests/test_context_size.py tests/test_baselines.py   # service tests
 uv run mdb run --scenario-set core-v1 --model mock-idle --seeds 2   # reference harness over a scenario set -> results/<bundle>/ (real models: docs/harness.md)
 uv run mdb replay <episode>                 # re-simulate from actions.jsonl in a fresh worker; exit 0 only on an exact hash + score match

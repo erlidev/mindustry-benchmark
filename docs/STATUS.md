@@ -1,5 +1,79 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 3: game reference (refgen, manual, knowledge tools)
+
+**Done.** `reference/` (checked in; regenerate with `engine/scripts/build-reference.sh`, ~10 s): `content.jsonl` (721 records), `techtree.json`, `hints.json` (40 `hint.*` prompts),
+`mlog.json` (the engine's `LogicIO.allStatements` registry: 53 statements, 28 non-privileged, with field names, enum options and bundle descriptions), `coverage.json`, `verify.json/.md`,
+`manifest.json` (reference version `mdb-ref-1.0`, content/manual/reference hashes; `server_info.reference` reports the hash) and the hand-written `manual/*.md`.
+
+- **refgen** (`worker/src/main/java/mdb/worker/refgen/`, `RefGen --out DIR [--verify]`): boots with the worker's `Engine.boot()` (English bundle first), walks `content.getBy(type)` for item, liquid, status, block,
+  unit, weather, planet, sector, unit command/stance and team; fields come from explicit per-class allowlists in `Records.java` (`RJ.fields`), so a new engine field is never exported by accident. Lengths are tiles
+  (`_tiles`), per-tick rates per second; absent = 0/false. `calc` holds derived numbers: build time (speed 1 and alpha), drill items/s per ore at full coverage and per tile (and with water), crafter in/out per minute,
+  net power/s (negative = draw), generator power per fuel, conveyor/bridge/unloader items/s, pump liquid/s, per-ammo turret dps and shots/s, unit weapon dps, mender/repair rates. Bullets are not separate records
+  (they live inside turret and unit records). Records are 0.3 KB (items) to 4.4 KB (arkyid).
+- **Coverage.** 721 content entries, 721 records (447 blocks of which 271 are buildings, 70 units, 95 sectors, 23 statuses, 22 items, 11 liquids, 7 planets, 6 weather, 10 commands, 30 stances). Every `Stat` key the
+  game shows for an entry (`computeStats().toMap()`, 721 entries checked) maps to a record field: 0 gaps (`coverage.json`, `Coverage.java`; a gap list was 312 entries before zero/false defaults were declared implicit
+  and the missing fields added). Test: `tests/test_reference.py`.
+- **Manual.** 15 chapters (the 12 from the spec plus `fog`/`erekir` marked deferred and `reference` with the conventions), 77 sections (`power.graphs`, `combat.turrets.ammo`, ...), 183 source citations, all
+  resolved mechanically from symbol anchors (the file was authored with `{{file#symbol}}` anchors and expanded to line ranges, so citations cannot drift from the code they name). Every section cites at least one line; the test checks
+  that every range exists in the pinned source and that five rules still land on their symbol.
+- **`refgen --verify`** places blocks/units on a cleared arena of a sandbox world in the worker JVM, runs 3,000-36,000 ticks and compares against the records in `content.jsonl` (2% tolerance):
+
+| Case | Expected | Measured | Result |
+| --- | --- | --- | --- |
+| mechanical drill, 4 copper / 4 lead / 1 copper tile | 0.3692 / 0.3692 / 0.0923 items/s | 0.3683 / 0.3683 / 0.0933 | pass (0.2, 0.2, 1.1%) |
+| pneumatic drill, 4 titanium | 0.4364 | 0.4367 | pass |
+| mechanical drill + water (liquidBoostIntensity^2) | 0.9452 | 0.9433 | pass |
+| graphite press out / in | 40 / 80 per min | 40 / 80 | pass |
+| silicon smelter (power) out / in coal / in sand; kiln out / in lead / in sand | 1.5 / 1.5 / 3.0; 2 / 2 / 2 per s | identical | pass |
+| conveyor / titanium conveyor | 5.0 / 11.25 items/s | 5.0 / 11.25 | pass (see discrepancies) |
+| duo copper vs copper wall (armor 0) / beryllium wall (armor 2) | 27 / 21 dps | 27.0 / 21.0 | pass |
+| duo graphite vs tungsten wall (armor 14: 4 per hit) | 9.6 dps | 9.6 | pass (armor formula) |
+| lancer vs wall (buildingDamageMultiplier 0.25) | 26.25 | 26.25 | pass |
+| combustion generator power / coal; steam generator power / coal | 60/s, 0.5/s; 330/s, 0.667/s | 60, 0.5; 330, 0.665 | pass |
+| solar panel; mechanical pump | 7.2/s; 7.0/s | 7.2; 7.0 | pass |
+| dagger / nova weapon dps vs wall | 40.0 / 26.0 | 39.96 / 26.0 | pass |
+| ripple built by alpha (infiniteResources off) | 9.0 s | 9.0 s | pass |
+| hail graphite splash vs wall | 53 (record, full splash) | 30.9 | documented |
+| titanium conveyor vs engine `displayedSpeed` | 10 | 11.25 | documented |
+
+  31 rows: 29 pass, 2 documented, 0 fail. Run `engine/scripts/build-reference.sh --verify-only`.
+
+**Engine findings and formulas fixed while verifying**
+
+- Alternating mirrored weapon pairs (`dagger`, `nova`, ...) lose one tick per cycle: each side fires every `reload + 1` ticks (`Weapon.update` flips the side one tick after the reload passes half), so unit dps is
+  `dmg x shots x 60 / (reload + 1)`; the engine's own `Weapon.dps()` ignores it (4% off for the dagger). Turrets (`ShootAlternate`) do not lose it. After `UnitType.init` mirrored weapons are two entries whose reload is already doubled.
+- Conveyor throughput is quantised by the per-tick acceptance test; `displayedSpeed` is exact for the basic conveyor (5.0/s) but understates the titanium conveyor (display 10, measured 11.25). Records carry
+  `calc.items_per_s` measured by refgen in the engine (it runs the line while generating), `items_per_s_displayed` and `items_per_s_theory` (`speed*60/0.4`, not reached).
+- Splash damage reaches buildings through `Damage.tileDamage` with falloff, so artillery's full splash is an upper bound vs buildings (hail: 58% measured); `lancer` beams do 0.25x to buildings. Record `dps` is vs units; `dps_vs_building` is added when the multiplier differs.
+- `infiniteResources` (sandbox) makes construction finish at the first builder tick (`ConstructBlock.java:310`), so build time only exists with resource costs.
+- Blocks outside `limitMapArea` (groundZero: x 90..159, y 20..79) are disabled (`allowUpdate`), which silently zeroes anything built there with `debug_place`-style tools. Verify turns the rule off.
+- Drills: `lowPriority` items (sand, scrap) lose to any other ore regardless of tile count (the spec said "sand loses ties").
+
+**Citation fixes vs the spec** (spec -> v160.7 lines): ConstructBlock `451` -> `453` (`buildCost`), `289-330` -> `280-335` (`construct`), `335-390` -> `337-401` (`deconstruct`); `Damage.applyArmor` `664` -> `663-665`;
+building armor `BuildingComp 1757-1770` -> `1761-1777` (`collision`); `Build.java 183-277` -> `183-266`; `Block.java:1044` -> `1040-1046` (`isOverPlacementLimit`); `SpawnGroup 62-95` -> `67-78`; `Drill 28,170,188,296-321`
+-> `170-172, 198-229, 287-325`; `Pump 46-91` -> `84-96, 110-197`; `GenericCrafter 205-290` -> `205-266`; `ItemTurret 54,138-176` -> `133-139, 155-184`; `Turret 731-742` -> `731-733, 740-749`; `MendProjector 96-113` -> `93-123`;
+`OverdriveProjector 106-124` -> `97-121`; `ForceProjector 68,116,224-245` -> `207-257`; `RepairTurret 89,193-216` -> `187-218`; `NuclearReactor 115-171` -> `114-151, 170-172`; `ImpactReactor 88-109` -> `87-110`;
+`CoreBlock 753,910` -> `752-754, 889-915`; `Waves.generate 258-440` -> `271-444`; `Units.java 116-125` -> `115-125`. Wording fixes: the countdown pauses at `winWave` only while enemies remain
+(`Logic.isWaitingWave`), wave groups use index `state.wave - 1`, a bridge accepts from every side except the one it sends to (the last bridge dumps anywhere except back toward feeders), a mass driver fires at
+`minDistribute` items (not "up to itemCapacity every reload"), conduits accept any liquid below 0.2 units and never from their front, menders heal damaged blocks only.
+
+**Python reference service and tools** (`mdb/reference.py`, `reference_tools.py`, `refbuild.py`): `reference_index`, `read_manual(section, cursor?)` (section or chapter id, pages of ~3k tokens), `lookup(name)`, `list_content(type, filter?, cursor?)`,
+`search_reference(query, limit?)` (BM25 over manual sections and building/unit/item/liquid/status/sector/planet records, built at load, stop words removed), `recipe_graph(name, depth<=3)`, `compare(names)` (2-6, one type),
+`rules_summary()` (formats the episode's effective rules; nothing about scenario or scoring), `mlog_reference(instruction?)` (generated from `mlog.json`), `tech_tree(node?)` (implemented, campaign only, not yet in the tool list).
+They are plain tools with text + structuredContent (no resources or newer-revision features). Names: internal or English, any case, `type:name` to disambiguate; misses return `did_you_mean`. They run before `get_briefing`
+and after the episode ends, count toward `max_calls_per_turn` and the tool-call budget (`free=false`; the old `lookup`/`mlog_reference` were free), and `lookup` no longer calls the worker (the worker `lookup` RPC remains for footprint hints).
+Typical result sizes (tokens, chars/4): `reference_index` 2,180, `lookup duo` 340, `lookup arkyid` (largest unit) 480, `read_manual power.graphs` 170, `list_content turret` 710, `search 'drill'` 320, `recipe_graph silicon 2` 410,
+`compare` 130, `mlog_reference()` 100. `tests/test_reference.py` asserts every record, manual section, chapter, list page (all types), depth-3 recipe graph and mlog entry is under 4,000 tokens.
+The tool list grew by about 430 tokens; `TOOL_LIST_CEILING_TOKENS` in `tests/test_mcp_protocol.py` moved 4,700 -> 5,000 (measured 4,934; descriptions are one line each).
+
+**Open**
+
+- Unlocked/researchable flags per episode (campaign) are not wired: records carry the tech node; `buildable_now` filters on visibility, bans/whitelist and planet only.
+- `tech_tree` is not in the listed tools (campaign milestone); Erekir blocks have records and best-effort derived stats but no verification.
+- Not verified by measurement: separators, attribute crafters, force projector, menders, bridges, mass drivers, status reactions (rules cited from source).
+- `reference/refgen.json` embeds engine build info incl. the jar hash, so it changes on every engine rebuild; the manifest hash only uses the stable fields.
+
 ## 2026-11-05 - milestone 4 (part): reference harness, `mdb run`, `mdb replay`, `mdb leaderboard`, Inspect runner
 
 Owner guide: `docs/harness.md`. Code: `harness/` (prompt, context policy, adapters, `models.yaml`), `mdb/run.py`, `mdb/replay.py`,
