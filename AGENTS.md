@@ -101,6 +101,7 @@ uv run ruff check . && uv run ruff format . # lint / format
 uv run engine/scripts/measure_worker.py [map]   # boot / load / ticks-per-sec / RSS / snapshot numbers
 uv run engine/scripts/determinism_check.py all --runs 10   # determinism gate (fresh JVMs, snapshots, reload); `pytest -m slow tests/test_determinism.py`
 uv run mdb serve                            # game API service: agent MCP endpoint :8750/mcp/v1 + operator API :8751
+uv run mdb serve --mcp-protocol latest      # opt in to newer MCP revisions; default pins MCP 2025-06-18 for every client (docs/STATUS.md)
 uv run mdb serve --episode survival/ground-zero-15 --seed 3   # service + one episode, prints token and `claude mcp add` command
 uv run mdb episode create --scenario survival/ground-zero-15 --seed 3   # on a running service: slot token, MCP URL, claude command
 uv run mdb episode list | status <id> | abort <id> | export <id>

@@ -58,11 +58,13 @@ claude -p "<prompt as above>" --mcp-config mcp.json --strict-mcp-config --tools 
 ```
 
 (`--autocompact <auto|tokens>` accepts 100k-1M; `--effort` and `--model` flag syntax verified against `claude --help`, Claude Code 2.1.317.)
-Recent Claude Code versions ask the server for MCP revision 2026-07-28 first and fall back to the `initialize` handshake; the endpoint
-speaks both (STATUS.md, "MCP protocol"). If a client ever connects but lists zero tools, run it with `MCP_PROTOCOL_NEGOTIATION=legacy`
-and report it.
+The MCP connection is standardized: by default the endpoint speaks exactly MCP 2025-06-18 (stateless Streamable HTTP) to every client, whatever
+newer revision it asks for (STATUS.md, "MCP protocol standardized"); a client that only speaks 2025-03-26 or older gets a clear error. Claude Code
+negotiates it automatically (it first probes for 2026-07-28, is told "supported: 2025-06-18", and falls back). To experiment with newer revisions
+(2026-07-28 stateless, cache hints) start the service with `uv run mdb serve --mcp-protocol latest` (or `MDB_MCP_PROTOCOL=latest`); such runs are not
+comparable across harnesses. The negotiated revision is in `server_info`, `runs/<episode>/episode.json` and `metrics.json` (`mcp_protocol`).
 
-For clients that only speak stdio: `mdb mcp-stdio --url <MCP URL> --token <slot token>` forwards to the HTTP endpoint.
+For clients that only speak stdio: `mdb mcp-stdio --url <MCP URL> --token <slot token>` forwards JSON-RPC lines to the HTTP endpoint unchanged, so it sees the same protocol behaviour as an HTTP client.
 
 A dropped connection can reconnect with the same token and resume (the endpoint is stateless; all state is keyed by the token).
 When an episode is over the token still answers `episode_status`, `get_briefing` and `notes_read`; every other tool returns

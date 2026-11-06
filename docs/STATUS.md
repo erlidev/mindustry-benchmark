@@ -1,8 +1,52 @@
 # Status log (newest first)
 
+## 2026-11-05 - MCP protocol standardized: pinned 2025-06-18 by default, newer revisions behind `--mcp-protocol latest`
+
+**Owner decision:** the MCP connection must not be a variable between harnesses. Default = every client gets exactly **MCP 2025-06-18** over
+stateless Streamable HTTP (`mdb serve`, no flag). `mdb serve --mcp-protocol latest` (or `MDB_MCP_PROTOCOL=latest`) restores the previous
+behaviour (handshake revisions 2024-11-05..2025-11-25 echoed, stateless 2026-07-28, cache hints); runs in that mode are not comparable across harnesses
+and say so in episode.json. This supersedes the "2026-07-28 preferred" paragraph in the entry below.
+
+*Why 2025-06-18, not 2025-03-26 or newer* (evidence, checked 2026-11-05; mixed quality, third-party where noted):
+- 2025-03-26 introduced Streamable HTTP and tool annotations; **structuredContent / outputSchema first appear in 2025-06-18** (spec changelog,
+  modelcontextprotocol.io/specification/2025-06-18/changelog; item 2 "structured tool output"). So 2025-03-26 would force dropping structured data
+  and output schemas, and the 2025-06-18 change also made the `MCP-Protocol-Version` header mandatory and removed JSON-RPC batching (we never batch).
+  AGENTS.md wants structuredContent as the full-data channel for harnesses, so 2025-06-18 is the oldest revision that has everything we use.
+- 2025-11-25 and 2026-07-28 add nothing we need (Tasks, cache hints, stateless envelope) and cut the client pool: the `mcp` Python SDK 1.x clients
+  (langchain-mcp-adapters pins `mcp>=1.24,<2`; OpenAI Agents SDK `mcp>=1.30,<3`, excluding 2.0/2.1) speak up to 2025-11-25 and only a few clients
+  publish 2026-07-28 (Zuplo compatibility matrix, last verified 2026-07-31: MCP Inspector 2.0.0 and the Python SDK 2.0.0 only; Claude Code, Gemini CLI,
+  VS Code/Copilot, Zed etc. publish 2025-x or "initialize era").
+- Every mainstream client offers 2025-06-18 or newer: Python SDK >= 1.10 (its `SUPPORTED_PROTOCOL_VERSIONS` is `[2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25]`
+  in 1.29; 1.9 had only 2024-11-05 and 2025-03-26), which covers Inspect AI (`mcp>=1.10.0` in its dev extras, so this is the floor for its MCP client),
+  OpenAI Agents SDK and LangChain adapters; Gemini CLI publishes 2025-06-18; Codex CLI's docs link the 2025-06-18 transport spec and it uses the Rust
+  `rmcp` SDK, which has had a `V_2025_06_18` constant (rmcp now defaults to 2026-07-28, but older revisions stay selectable by negotiation); Claude Code
+  connected here as `negotiatedProtocolVersion: 2025-06-18, protocolEra: legacy` (2.1.317, debug log). Cursor/Cline publish no dated revision; both
+  speak Streamable HTTP (third-party comparison pages), unverified beyond that. Per the lifecycle spec a client that offers a newer revision than the
+  server's simply accepts the server's counter-offer, which is why pinning works for all of them; only clients whose newest revision is 2025-03-26 or
+  older (pre-June-2025 builds) are refused, with an explicit error.
+- Not verifiable by web search: exact Inspect AI / Cursor / Cline handshake revisions. The `latest` toggle and the stdio shim are the escape hatches.
+
+*Implementation* (`mdb/mcp_protocol.py`, `ProtocolGate` ASGI middleware between the bearer gate and the SDK app; tests `tests/test_mcp_protocol.py`, 30 tests, both modes):
+- Pinned: `initialize` asking for a newer or unknown revision is rewritten to 2025-06-18, so the SDK answers with exactly it; `initialize` asking for
+  2024-11-05 or 2025-03-26 gets JSON-RPC error -32602 naming the supported (`2025-06-18`) and requested revision; `server/discover` or a request with the
+  2026-07-28 `_meta` envelope gets HTTP 400 / -32022 `{supported:[2025-06-18], requested}` (the SDK client treats this as "fall back to `initialize`";
+  Claude Code did); a wrong `MCP-Protocol-Version` header gets HTTP 400 with the same error; an absent header is served. No `Mcp-Session-Id` is issued
+  (sessions are optional in 2025-06-18; all state is keyed by the slot token, reconnects unchanged). JSON responses, no SSE streams, no server-initiated requests.
+- Behind the toggle only: 2026-07-28 stateless mode, cache hints (`ttlMs`/`cacheScope`), and handshakes for revisions other than 2025-06-18. Kept in
+  the pinned mode because they are in 2025-06-18: tool annotations (2025-03-26), `outputSchema` + `structuredContent`, resources and templates, server `title`
+  (`Implementation.title` arrived in 2025-06-18). Text renderings already carry everything essential; tool results (text and structuredContent) are
+  identical in both modes (tested).
+- Recorded: `episode.json` and `metrics.json` get `mcp_protocol: {mode, revision (pinned only), supported, negotiated: {slot: [revisions seen]}}`;
+  `server_info` returns the same object; `mdb serve` prints the mode.
+- stdio shim `mdb mcp-stdio` rewritten as a transparent JSON-RPC forwarder (no MCP SDK in the middle): it just posts each stdin line to the endpoint and
+  copies the replies, adding the negotiated `MCP-Protocol-Version`. A stdio client therefore sees byte-identical behaviour to an HTTP client in both modes
+  (tested via SDK auto/legacy clients over stdio and HTTP: identical tool lists and results).
+- Verified with Claude Code 2.1.317 (`claude -p`, Sonnet 5.5, medium, `--autocompact 400000`, `--tools ""`, 3 calls): connected on 2025-06-18, tools and
+  resources listed, `server_info`/`get_briefing`/`get_status` succeeded; episode.json recorded `negotiated: {0: [2025-06-18]}`. Full suite: 119 passed.
+
 ## 2026-11-05 - MCP protocol revision, tool-list trim, play-test settings
 
-**Protocol: 2026-07-28 preferred, 2024-11-05 .. 2025-11-25 still answered (no code needed beyond the SDK).** The repo was already on the official
+**Protocol: 2026-07-28 preferred, 2024-11-05 .. 2025-11-25 still answered (no code needed beyond the SDK). SUPERSEDED by the entry above: this is now only the `--mcp-protocol latest` behaviour.** The repo was already on the official
 Python SDK `mcp` 2.3.0 (pinned now as `mcp>=2.3.0,<3`; 2.3.0 is the newest release on PyPI), whose Streamable HTTP app serves both eras from one
 endpoint: a 2026-07-28 client sends self-contained POSTs (`_meta` protocol version, no `initialize`, no `Mcp-Session-Id`), an older client runs the
 `initialize` handshake and gets back its own version. Our stateless + JSON-response design (all state keyed by the bearer slot token) is exactly what
