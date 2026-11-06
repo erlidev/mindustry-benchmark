@@ -216,14 +216,105 @@ def _sha(*parts: bytes) -> str:
     return h.hexdigest()[:16]
 
 
-def scenario_fingerprint(scenario: Any) -> str:
-    """Hash of the scenario file and its map: a baseline is stale when this changes."""
+# Worker sources that decide what actions do and how a step runs (not observation, spectate or campaign code).
+_WORKER_SIM_FILES = (
+    "StepApplication.java",
+    "StepConditions.java",
+    "ScenarioRules.java",
+    "SnapshotExtras.java",
+    "ScoreStats.java",
+    "actions/**/*.java",
+    "net/*.java",  # stub players, item transfers
+)
+
+
+def _code(src: str | bytes) -> bytes:
+    """Python source as its syntax tree: comment and formatting changes do not make baselines stale, code changes do."""
+    import ast
+
+    text = src.decode() if isinstance(src, bytes) else src
+    return ast.dump(ast.parse(text)).encode()
+
+
+def _bot_sources(scenario: Any) -> list[bytes]:
+    """Everything a reference or idle bot's behaviour depends on: the bot modules and, for a private pack, its ``bots.py``."""
+    import inspect
     from pathlib import Path
 
-    parts = [Path(scenario.path).read_bytes()] if scenario.path else [b""]
+    from . import refbots, refplan
+
+    out = [_code(Path(refbots.__file__).read_bytes()), _code(Path(refplan.__file__).read_bytes())]
+    gz = [idle_bot, ground_zero_layout, _present, reference_bot]  # the ground-zero bot lives in this module
+    out.append(_code("".join(inspect.getsource(f) + "\n" for f in gz)) + repr(sorted(COST.items())).encode())
+    if scenario.path:
+        root = Path(scenario.path).resolve().parent
+        for cand in (root, *root.parents[:2]):
+            if (cand / "bots.py").is_file():
+                out.append(_code((cand / "bots.py").read_bytes()))
+                break
+    return out
+
+
+def _engine_sources() -> list[bytes]:
+    """Engine identity without needing a worker: pinned engine version, determinism patches, the game content hash and the benchmark revision."""
+    import json
+
+    from .scenario import REPO_ROOT
+
+    parts = [b"mdb-1.0", b"v160.7:17012d61d9e4c3cbd9820d87e81c24495486ac53"]
+    for f in sorted((REPO_ROOT / "engine" / "patches").glob("*.patch")):
+        parts.append(f.name.encode() + f.read_bytes())
+    man = REPO_ROOT / "reference" / "manifest.json"
+    if man.is_file():
+        parts.append(json.loads(man.read_text()).get("engine_content_hash", "").encode())
+    return parts
+
+
+def _worker_sources() -> list[bytes]:
+    from .scenario import REPO_ROOT
+
+    base = REPO_ROOT / "worker" / "src" / "main" / "java" / "mdb" / "worker"
+    files = sorted({f for pat in _WORKER_SIM_FILES for f in base.glob(pat) if f.is_file()})
+    return [f.name.encode() + f.read_bytes() for f in files]
+
+
+def fingerprint_parts(scenario: Any) -> dict[str, str]:
+    """Component fingerprints of a baseline: ``scenario`` (YAML + map), ``bots`` (idle/reference bot code), ``engine``
+    (pinned engine, patches, content hash, benchmark revision) and ``worker`` (action/step/scoring sources)."""
+    from pathlib import Path
+
+    scen = [Path(scenario.path).read_bytes()] if scenario.path else [b""]
     if scenario.map_file:
-        parts.append(Path(scenario.map_file).read_bytes())
-    return _sha(*parts)
+        scen.append(Path(scenario.map_file).read_bytes())
+    parts = {
+        "scenario": _sha(*scen),
+        "bots": _sha(*_bot_sources(scenario)),
+        "engine": _sha(*_engine_sources()),
+        "worker": _sha(*_worker_sources()),
+    }
+    if (
+        getattr(scenario, "mode", "") == "campaign"
+    ):  # campaign worker + service code and the starting checkpoint
+        from .campaign import fingerprint_extra
+
+        parts["campaign"] = fingerprint_extra(scenario)
+    return parts
+
+
+def scenario_fingerprint(scenario: Any) -> str:
+    """One hash over :func:`fingerprint_parts`: a baseline is stale when this changes."""
+    parts = fingerprint_parts(scenario)
+    return _sha(*(f"{k}={v}".encode() for k, v in sorted(parts.items())))
+
+
+def stale_parts(entry: dict[str, Any], scenario: Any) -> list[str]:
+    """Which fingerprint components of a stored baseline entry no longer match (empty = fresh)."""
+    now = fingerprint_parts(scenario)
+    stored = entry.get("fingerprint_parts") or {}
+    bad = [k for k, v in now.items() if stored.get(k) != v]
+    if not bad and entry.get("fingerprint") != scenario_fingerprint(scenario):
+        bad = ["fingerprint"]
+    return bad
 
 
 def run_baseline_cli(args: Any) -> int:
@@ -262,7 +353,7 @@ def run_baseline_cli(args: Any) -> int:
 
 def generate_baselines(args: Any) -> int:
     """Run the idle and reference bots over seeds for each scenario and merge the means into the scenario root's
-    ``baselines.json`` (never hand-typed; includes a fingerprint so a changed scenario or map is flagged as stale)."""
+    ``baselines.json`` (never hand-typed; includes fingerprints so a changed scenario, map, bot, engine or worker is flagged as stale)."""
     import time
     from pathlib import Path
 
@@ -308,6 +399,7 @@ def generate_baselines(args: Any) -> int:
             old = table.get(sid, {})
             old.update(entry)
             old["fingerprint"] = scenario_fingerprint(scenario)
+            old["fingerprint_parts"] = fingerprint_parts(scenario)
             old["generated"] = time.strftime("%Y-%m-%d")
             table[sid] = old
             (root / BASELINES_FILE).write_text(json.dumps(dict(sorted(table.items())), indent=1) + "\n")

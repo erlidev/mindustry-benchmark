@@ -12,7 +12,7 @@ import pytest
 from mcp_helpers import service  # noqa: F401
 
 from mdb import scoring
-from mdb.baselines import play, scenario_fingerprint
+from mdb.baselines import fingerprint_parts, play, stale_parts
 from mdb.refbots import REFERENCE_BOTS, reference_bot_for
 from mdb.replay import replay_episode
 from mdb.run import load_set
@@ -26,7 +26,9 @@ from mdb.scenario import (
 )
 from mdb.worker_client import worker_built
 
-PACK = [e.scenario for e in load_set("core-v1").entries]
+EASY = [e.scenario for e in load_set("core-v1").entries]
+HARD = [e.scenario for e in load_set("hard-v1").entries]
+PACK = EASY + HARD
 
 
 def test_pack_composition():
@@ -52,8 +54,9 @@ def test_scenario_loads_is_public_and_has_fresh_baselines(sid):
             "attack scenarios set the enemy's team rules explicitly"
         )
     b = load_baselines(SCENARIO_DIR)[sid]
-    assert b["fingerprint"] == scenario_fingerprint(sc), (
-        f"{sid}: scenario or map changed; run `mdb baseline generate --set core-v1`"
+    assert not stale_parts(b, sc), (
+        f"{sid}: baselines are stale ({', '.join(stale_parts(b, sc))} changed since they were generated); "
+        f"run `uv run mdb baseline generate --set core-v1 --seeds 0,1,2`"
     )
     for kind in ("idle", "reference"):
         assert len(b[kind]["seeds"]) >= 3 and len(b[kind]["raw"]) == len(b[kind]["seeds"])
@@ -142,7 +145,16 @@ def test_private_pack_is_mounted_from_the_environment(tmp_path, monkeypatch):
     assert reference_bot_for(sc).__name__ == "bot"
 
 
-@pytest.mark.parametrize("sid,minimum", [("lab/graphite-chain", 0.95), ("attack/outpost", 0.95)])
+@pytest.mark.parametrize(
+    "sid,minimum",
+    [
+        ("lab/graphite-chain", 0.95),
+        ("attack/outpost", 0.95),
+        ("attack/fortress", 0.95),
+        ("attack/legion", 0.95),
+        ("survival/stained-mountains-10", 0.95),
+    ],
+)
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
 def test_reference_bot_scores_and_replays_exactly(service, sid, minimum):  # noqa: F811
     sc = load_scenario(sid, SCENARIO_DIR)
@@ -162,17 +174,38 @@ def test_reference_bot_scores_and_replays_exactly(service, sid, minimum):  # noq
     assert rep["match"], rep["failed"]
 
 
+@pytest.mark.parametrize("name", ["attack-outpost", "attack-legion"])
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
-def test_mapgen_reproduces_the_checked_in_maps(tmp_path):
+def test_mapgen_reproduces_the_checked_in_maps(tmp_path, name):
     import argparse
 
     from mdb.cli import cmd_mapgen
     from mdb.worker_client import WorkerClient
 
-    assert cmd_mapgen(argparse.Namespace(out=str(tmp_path), only="attack-outpost")) == 0
+    assert cmd_mapgen(argparse.Namespace(out=str(tmp_path), only=name)) == 0
     hashes = []
     with WorkerClient(tmp_path / "data") as w:
-        for f in (SCENARIO_DIR / "maps" / "attack-outpost.msav", tmp_path / "attack-outpost.msav"):
+        for f in (SCENARIO_DIR / "maps" / f"{name}.msav", tmp_path / f"{name}.msav"):
             w.load(str(f), "attack", {"waves": False, "fog": False}, 0)
             hashes.append(w.state_hash()["state_hash"])
     assert hashes[0] == hashes[1], "regenerated map differs from the checked-in one"
+
+
+def test_fingerprint_covers_bots_engine_and_worker(monkeypatch):
+    sc = load_scenario("survival/ground-zero-15", SCENARIO_DIR)
+    base = fingerprint_parts(sc)
+    assert set(base) == {"scenario", "bots", "engine", "worker"}
+    from mdb import baselines
+
+    for name, part in (
+        ("_bot_sources", "bots"),
+        ("_engine_sources", "engine"),
+        ("_worker_sources", "worker"),
+    ):
+        orig = getattr(baselines, name)
+        monkeypatch.setattr(baselines, name, lambda *a, _o=orig: [*_o(*a), b"edited"])
+        changed = {k for k, v in fingerprint_parts(sc).items() if v != base[k]}
+        assert changed == {part}, (name, changed)
+        monkeypatch.setattr(baselines, name, orig)
+    stale = {"fingerprint": "x", "fingerprint_parts": {**base, "bots": "old"}}
+    assert stale_parts(stale, sc) == ["bots"]

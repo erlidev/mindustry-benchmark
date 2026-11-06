@@ -68,6 +68,7 @@ async def run_layout(
     keep_back: dict[str, int] | None = None,
     until: dict[str, Any] | None = None,
     before_turn: Callable[[BotIO, dict[str, Any]], Awaitable[None]] | None = None,
+    hover: tuple[int, int] | None = None,
     max_turns: int = 10_000,
 ) -> dict[str, Any]:
     """Build ``steps`` in order as resources allow (a step the stock cannot pay for holds back the later ones), re-building
@@ -76,6 +77,8 @@ async def run_layout(
     await io.call("get_briefing")
     if note:
         await io.call("notes_write", text=note)
+    if hover is not None:
+        await io.call("move_unit", x=hover[0], y=hover[1])
     last: dict[str, Any] = {}
     stuck = 0
     for _turn in range(max_turns):
@@ -112,7 +115,7 @@ async def run_layout(
             me = st.data.get("me") or {}
             mx = sum(p["x"] for p in plans) / len(plans)
             my = sum(p["y"] for p in plans) / len(plans)
-            if abs(me.get("x", mx) - mx) + abs(me.get("y", my) - my) > 14:
+            if hover is None and abs(me.get("x", mx) - mx) + abs(me.get("y", my) - my) > 14:
                 await io.call(
                     "move_unit", x=round(mx), y=round(my)
                 )  # build range is ~28 tiles; plans wait in the queue otherwise
@@ -269,7 +272,15 @@ async def lab_power_bot(io: BotIO) -> dict[str, Any]:
 
 
 async def survival_layout(
-    io: BotIO, *, drills_per_field: int = 14, fields: int = 3, routers_n: int = 7, walls_on: bool = False
+    io: BotIO,
+    *,
+    drills_per_field: int = 14,
+    fields: int = 3,
+    routers_n: int = 7,
+    walls_on: bool = False,
+    wall_radii: tuple[int, ...] = (13, 14),
+    hand_duos: int = 0,
+    reserved: set[tuple[int, int]] | None = None,
 ) -> tuple[list[Step], str]:
     """Plan a copper economy with router/duo chains from the terrain around the core (``mdb/refplan.py``)."""
     from . import refplan
@@ -289,7 +300,7 @@ async def survival_layout(
     x0, y0 = max(0, cx - 32), max(0, cy - 32)
     reg = await io.call("observe_region", x=x0, y=y0, w=w, h=h, layers=["block", "ore", "floor"])
     t = refplan.parse_region(reg.data)
-    taken: set[tuple[int, int]] = set()
+    taken: set[tuple[int, int]] = set(reserved or ())  # tiles other plans use
     steps: list[Step] = []
     deferred: list[Step] = []
     avoid: set[tuple[int, int]] = set()
@@ -314,6 +325,26 @@ async def survival_layout(
         note.append(
             f"field{k}: {len(f['drills'])} drills, belt {len(belt_path)}, routers {routers}, duos {len(duos)}"
         )
+    # surplus copper: extra duos on an arc toward the enemy spawn, kept loaded by hand (the belt chains feed only a few)
+    sp = brief.data.get("map", {}).get("spawns") or []
+    if sp and hand_duos:
+        import math
+
+        ang0 = math.atan2(sp[0]["y"] - cy, sp[0]["x"] - cx)
+        placed: list[Step] = []
+        for radius in (7, 9, 11):
+            for k in range(-9, 10):
+                a = ang0 + k * (math.pi / 2) / 9
+                px, py = round(cx + radius * math.cos(a)), round(cy + radius * math.sin(a))
+                if (
+                    len(placed) < hand_duos
+                    and t.free(px, py, taken)
+                    and all(abs(q.x - px) + abs(q.y - py) >= 3 for q in placed)
+                ):
+                    placed.append(Step("duo", px, py, 1))
+                    taken.add((px, py))
+        steps += placed
+        note.append(f"hand-fed duos {len(placed)}")
     # surplus copper: two arcs of copper walls toward the enemy spawn, a few tiles beyond the router chains
     sp = brief.data.get("map", {}).get("spawns") or []
     if sp and walls_on:
@@ -322,7 +353,7 @@ async def survival_layout(
         sx, sy = sp[0]["x"] - cx, sp[0]["y"] - cy
         ang0 = math.atan2(sy, sx)
         walls: list[Step] = []
-        for radius in (13, 14):
+        for radius in wall_radii:
             for k in range(-14, 15):
                 a = ang0 + k * (math.pi / 3) / 14
                 wx, wy = round(cx + radius * math.cos(a)), round(cy + radius * math.sin(a))
@@ -335,11 +366,54 @@ async def survival_layout(
 def survival_generic_bot(**layout_kw: Any) -> Bot:
     async def bot(io: BotIO) -> dict[str, Any]:
         steps, note = await survival_layout(io, **layout_kw)
+        n_hand = layout_kw.get("hand_duos", 0)
+        hand = [s for s in steps if s.block == "duo"][-n_hand:] if n_hand else []
+        feeder = None
+        if hand:
+            info = await io.call("get_map_info")
+            mine = [c for c in info.data.get("cores") or [] if c.get("team") in (None, "sharded")]
+            feeder = _HandFeeder([(s.x, s.y) for s in hand], (mine[0]["x"], mine[0]["y"]))
         return await run_layout(
-            io, steps, note="plan: " + note, wait_ticks=300, idle_wait=600, keep_back={"copper": 10}
+            io,
+            steps,
+            note="plan: " + note,
+            wait_ticks=300,
+            idle_wait=600,
+            keep_back={"copper": 10},
+            before_turn=feeder.feed if feeder else None,
         )
 
     return bot
+
+
+class _HandFeeder:
+    """Keeps a set of duos loaded with copper by hand: one load taken from the core, then given out. It only works while enemies are
+    around (full duos refuse more) and leaves a duo alone for a while after it refused."""
+
+    def __init__(self, sites: list[tuple[int, int]], core: tuple[int, int]):
+        self.sites, self.core, self.turn = sites, core, 0
+        self.skip_until: dict[tuple[int, int], int] = {}
+        self.next = 0
+
+    async def feed(self, io: BotIO, status: dict[str, Any]) -> None:
+        self.turn += 1
+        me = status.get("me") or {}
+        if not status.get("enemies"):
+            return
+        if me.get("carry"):
+            for _ in range(len(self.sites)):
+                site = self.sites[self.next % len(self.sites)]
+                self.next += 1
+                if self.skip_until.get(site, 0) > self.turn:
+                    continue
+                r = await io.call("transfer_items", x=site[0], y=site[1], mode="give")
+                if not r.is_error:
+                    return
+                self.skip_until[site] = self.turn + 12
+        elif status.get("items", {}).get("copper", 0) > 200:
+            await io.call(
+                "transfer_items", x=self.core[0], y=self.core[1], mode="take", item="copper", amount=30
+            )
 
 
 # ---------------------------------------------------------------------------------------------- attack: hail siege
@@ -413,6 +487,112 @@ def siege_bot(
     return bot
 
 
+# ---------------------------------------------------------------------------------------------- attack: economy + siege
+
+
+def coal_press_line(ly: int, *, merge: str | None) -> list[Step]:
+    """One graphite line on the attack maps' coal field (x 32..43): 4 drills -> belt -> press (25,ly) -> belt west to the core
+    (core at (14,28)). ``merge`` ``'up'``/``'down'`` joins the y=27 line instead of reaching the core on its own."""
+    L = belt(35, ly, 27, ly, 2)
+    for x in (32, 34):
+        L.append(Step("mechanical-drill", x, ly + 1))
+        L.append(Step("mechanical-drill", x, ly - 2))
+    L.append(Step("graphite-press", 25, ly))
+    L.extend(belt(24, ly, 18, ly, 2))
+    if merge is None:
+        L.extend(belt(17, ly, 16, ly, 2))
+    elif merge == "up":
+        L.extend(belt(17, ly, 17, 26, 1))
+    else:
+        L.extend(belt(17, ly, 17, 28, 3))
+    return L
+
+
+class _HailFeeder:
+    """Hand-feeds graphite to hails (take a load from the core, give it out next turn), like the siege bot."""
+
+    def __init__(self, core: tuple[int, int], refill_every: int = 6, keep_graphite: int = 0):
+        self.core, self.refill_every, self.keep = core, refill_every, keep_graphite
+        self.turn = 0
+        self.fed: dict[tuple[int, int], int] = {}
+
+    async def feed(self, io: BotIO, status: dict[str, Any]) -> None:
+        self.turn += 1
+        bl = await io.call("list_buildings", block="hail", limit=100)
+        built = {(b["x"], b["y"]) for b in bl.data.get("buildings", [])}
+        for r in bl.data.get("runs", []):
+            (x0, y0), (x1, y1) = r["from"], r["to"]
+            n = r["n"]
+            built |= {
+                (x0 + (x1 - x0) // max(n - 1, 1) * i, y0 + (y1 - y0) // max(n - 1, 1) * i) for i in range(n)
+            }
+        need = [h for h in sorted(built) if self.turn - self.fed.get(h, -999) >= self.refill_every]
+        carry = (status.get("me") or {}).get("carry")
+        if carry:
+            for hx, hy in need[:2]:
+                await io.call("transfer_items", x=hx, y=hy, mode="give")
+                self.fed[(hx, hy)] = self.turn
+        elif need and status.get("items", {}).get("graphite", 0) >= 30 + self.keep:
+            await io.call(
+                "transfer_items", x=self.core[0], y=self.core[1], mode="take", item="graphite", amount=30
+            )
+
+
+def fortress_bot(
+    *,
+    hail_sites: list[tuple[int, int]],
+    hover: tuple[int, int] = (36, 28),
+    core: tuple[int, int] = (14, 28),
+    lines: int = 3,
+    defend: bool = False,
+    wait_ticks: int = 300,
+) -> Bot:
+    """Hard attack tier: little graphite in the loadout, so build coal -> graphite press lines first (everything is within build
+    range of one hover point), a few hails from the starting graphite, more as graphite arrives, and hand-feed the hails."""
+
+    async def bot(io: BotIO) -> dict[str, Any]:
+        steps = coal_press_line(27, merge=None)
+        if (
+            defend
+        ):  # the enemy keeps sending daggers: copper drills + router chain with duos beside the core first
+            used = {
+                (s.x + dx, s.y + dy)
+                for s in steps
+                for dx in range(2 if s.block in ("mechanical-drill", "graphite-press") else 1)
+                for dy in range(2 if s.block in ("mechanical-drill", "graphite-press") else 1)
+            }
+            # the other lines are added below, so reserve their tiles too
+            for ly, mg in ((22, "up"), (32, "down")):
+                used |= {(s.x, s.y) for s in coal_press_line(ly, merge=mg) if s.block == "conveyor"}
+                used |= {
+                    (s.x + dx, s.y + dy)
+                    for s in coal_press_line(ly, merge=mg)
+                    if s.block != "conveyor"
+                    for dx in (0, 1)
+                    for dy in (0, 1)
+                }
+            guard, _note = await survival_layout(io, drills_per_field=8, fields=1, routers_n=4, reserved=used)
+            steps += guard
+        steps += [Step("hail", x, y) for x, y in hail_sites[:3]]
+        if lines >= 2:
+            steps += coal_press_line(22, merge="up")
+        if lines >= 3:
+            steps += coal_press_line(32, merge="down")
+        steps += [Step("hail", x, y) for x, y in hail_sites[3:]]
+        feeder = _HailFeeder(core)
+        return await run_layout(
+            io,
+            steps,
+            note=f"plan: {lines} coal->graphite lines, hails at {hail_sites[:3]}.., hover {hover}, hand-feed graphite",
+            wait_ticks=wait_ticks,
+            idle_wait=wait_ticks,
+            before_turn=feeder.feed,
+            hover=hover,
+        )
+
+    return bot
+
+
 # ---------------------------------------------------------------------------------------------- registry
 
 REFERENCE_BOTS: dict[str, Bot] = {
@@ -429,9 +609,13 @@ REFERENCE_BOTS: dict[str, Bot] = {
         stand=(36, 28),
         core=(14, 28),
     ),
+    "attack/fortress": fortress_bot(hail_sites=[(x, y) for x in (57, 58) for y in (23, 25, 27, 29, 31)]),
+    "attack/legion": fortress_bot(
+        hail_sites=[(x, y) for x in (57, 58) for y in (23, 25, 27, 29, 31)], defend=True, wait_ticks=120
+    ),
     "survival/frozen-forest-15": survival_generic_bot(),
-    "survival/craters-12": survival_generic_bot(walls_on=True),
-    "survival/stained-mountains-10": survival_generic_bot(walls_on=True),
+    "survival/craters-12": survival_generic_bot(walls_on=True, hand_duos=10),
+    "survival/stained-mountains-10": survival_generic_bot(walls_on=True, hand_duos=10),
 }
 
 

@@ -11,7 +11,16 @@ Spec: "Game modes and scenario specification", "Scoring and metrics", "Fairness"
 | **dev** (public development pack) | `scenarios/` | yes | `pack: dev` in the YAML, `pack` in `episode.json`, `metrics.json` and results rows |
 | **private** | any directory named by `MDB_PRIVATE_SCENARIOS` | never | `pack: private` (set by the loader) |
 
-`core-v1` (`scenarios/sets/core-v1.yaml`) is the public development set: 4 lab, 4 survival, 2 attack scenarios (table in `docs/STATUS.md`).
+`core-v1` (`scenarios/sets/core-v1.yaml`) is the public development set, the **easy tier**: 4 lab, 4 survival, 2 attack scenarios (table in `docs/STATUS.md`).
+`hard-v1` (`scenarios/sets/hard-v1.yaml`) is the **harder attack tier**, built because Sonnet 5.5 won both easy attack scenarios at 0.98-0.997:
+
+| Scenario | Map | What is harder |
+| --- | --- | --- |
+| `attack/fortress` | `attack-fortress` | foundation core behind three wall lines, 14 duos, 6 hails; loadout 800 copper, 200 lead, only 100 graphite (hails and their ammo need graphite, so the agent must build coal -> graphite press lines); 6 game minutes, 90 turns, 900 tool calls |
+| `attack/legion` | `attack-legion` | same base plus a ground factory (sandbox item and power sources touching it) that sends daggers at the agent's core all game, so defence and economy compete with the siege |
+
+The reference bots (`fortress_bot` in `mdb/refbots.py`) run three coal -> graphite lines from one hover point, hand-feed hails (take a load from the core, give it out), and for `legion` also build a copper-drill router chain with duos. Both win in 6,800-9,000 ticks (raw about 1.6-1.7). Observed while building the tier: enemy turrets that shoot at a duo or hails in range did no measurable damage to them over thousands of ticks (hit events fire, health stays full; cause not investigated),
+so enemy *units* are what makes an attack scenario hard. Run the tier with `uv run mdb run --scenario-set hard-v1 ...`.
 
 ### Private pack
 
@@ -67,9 +76,18 @@ uv run mdb baseline generate --scenarios lab/graphite-chain --bots reference
 uv run mdb baseline idle|reference --scenario <id> --seeds 0,1,2   # just print
 ```
 
-Each entry stores the seeds, per-seed raw values, mean, the episode ids, a `fingerprint` (hash of the scenario file and map) and the date.
-`load_scenario` fills `scoring.idle_baseline` / `reference` from the means (a YAML value overrides, for experiments). `tests/test_scenarios.py`
-fails when a scenario or map changed without regenerating its baselines. Regenerate after changing a reference bot too (the fingerprint does not cover bot code).
+Each entry stores the seeds, per-seed raw values, mean, the episode ids, a `fingerprint` with its components in `fingerprint_parts`, and the date.
+`load_scenario` fills `scoring.idle_baseline` / `reference` from the means (a YAML value overrides, for experiments). The components (`mdb/baselines.py`):
+
+| Part | Hash of |
+| --- | --- |
+| `scenario` | the scenario YAML and its map file |
+| `bots` | the syntax trees (comments and formatting do not count) of `mdb/refbots.py`, `mdb/refplan.py`, the idle and ground-zero bots in `mdb/baselines.py`, and a `bots.py` next to the scenario root |
+| `engine` | benchmark revision, pinned Mindustry commit, `engine/patches/*.patch`, the game content hash in `reference/manifest.json` |
+| `worker` | the worker sources that decide what actions and steps do: `StepApplication`, `StepConditions`, `ScenarioRules`, `SnapshotExtras`, `ScoreStats`, `actions/**`, `net/*.java` (not observation, spectate or campaign code) |
+
+`tests/test_scenarios.py` fails, naming the stale part, when any of them changed without regenerating the baselines. One edit to a reference bot module invalidates
+every baseline (the bots share helpers); `mdb baseline generate --set core-v1 --seeds 0,1,2` and `--set hard-v1` take about 4 minutes in total.
 
 ## Agent-facing rules that scenarios can set
 

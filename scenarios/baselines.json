@@ -1,4 +1,96 @@
 {
+ "attack/fortress": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "fortress-s0-1106-072858-78f1",
+    "fortress-s1-1106-072859-65cf",
+    "fortress-s2-1106-072900-72f8"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1.6852,
+    1.6852,
+    1.6852
+   ],
+   "mean": 1.6852,
+   "episodes": [
+    "fortress-s0-1106-072901-f01a",
+    "fortress-s1-1106-072903-3924",
+    "fortress-s2-1106-072904-b7d6"
+   ]
+  },
+  "fingerprint": "169cceb065ae72fd",
+  "fingerprint_parts": {
+   "scenario": "bf71caf3917a8d4a",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  },
+  "generated": "2026-11-06"
+ },
+ "attack/legion": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "legion-s0-1106-072905-5401",
+    "legion-s1-1106-072906-2130",
+    "legion-s2-1106-072908-5ec5"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1.7797,
+    1.7797,
+    1.7748
+   ],
+   "mean": 1.7781,
+   "episodes": [
+    "legion-s0-1106-072909-a8ef",
+    "legion-s1-1106-072910-0419",
+    "legion-s2-1106-072912-a62a"
+   ]
+  },
+  "fingerprint": "ccb0b7a5cdf28070",
+  "fingerprint_parts": {
+   "scenario": "83019d8c51d0e9b1",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  },
+  "generated": "2026-11-06"
+ },
  "attack/outpost": {
   "idle": {
    "seeds": [
@@ -13,9 +105,9 @@
    ],
    "mean": 0.0,
    "episodes": [
-    "outpost-s0-1105-184314-7c95",
-    "outpost-s1-1105-184315-77d0",
-    "outpost-s2-1105-184317-4654"
+    "outpost-s0-1106-073039-6c7f",
+    "outpost-s1-1106-073040-7d82",
+    "outpost-s2-1106-073042-42e9"
    ]
   },
   "reference": {
@@ -25,19 +117,25 @@
     2
    ],
    "raw": [
-    1.9495,
-    1.9495,
-    1.9495
+    1.9478,
+    1.9478,
+    1.9478
    ],
-   "mean": 1.9495,
+   "mean": 1.9478,
    "episodes": [
-    "outpost-s0-1105-184318-8f0a",
-    "outpost-s1-1105-184319-85c0",
-    "outpost-s2-1105-184320-0017"
+    "outpost-s0-1106-073043-4b8f",
+    "outpost-s1-1106-073044-c270",
+    "outpost-s2-1106-073045-7cc1"
    ]
   },
-  "fingerprint": "eefc8e281cae04d9",
-  "generated": "2026-11-05"
+  "fingerprint": "59285558798c7f19",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "eefc8e281cae04d9",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "attack/stronghold": {
   "idle": {
@@ -53,9 +151,9 @@
    ],
    "mean": 0.0,
    "episodes": [
-    "stronghold-s0-1105-184321-66ce",
-    "stronghold-s1-1105-184322-a2e3",
-    "stronghold-s2-1105-184324-8d1b"
+    "stronghold-s0-1106-073046-1479",
+    "stronghold-s1-1106-073048-a68e",
+    "stronghold-s2-1106-073049-4d6a"
    ]
   },
   "reference": {
@@ -65,19 +163,25 @@
     2
    ],
    "raw": [
-    1.9496,
-    1.9496,
-    1.9496
+    1.9485,
+    1.9485,
+    1.9485
    ],
-   "mean": 1.9496,
+   "mean": 1.9485,
    "episodes": [
-    "stronghold-s0-1105-184325-91de",
-    "stronghold-s1-1105-184327-5733",
-    "stronghold-s2-1105-184328-8475"
+    "stronghold-s0-1106-073051-b560",
+    "stronghold-s1-1106-073052-4e9b",
+    "stronghold-s2-1106-073053-cc94"
    ]
   },
-  "fingerprint": "c824b9acbfa4e04d",
-  "generated": "2026-11-05"
+  "fingerprint": "bffe786449db1b93",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "c824b9acbfa4e04d",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "lab/copper-lead-throughput": {
   "idle": {
@@ -93,9 +197,9 @@
    ],
    "mean": 0.0,
    "episodes": [
-    "copper-lead-throughput-s0-1105-184145-0fcd",
-    "copper-lead-throughput-s1-1105-184146-f701",
-    "copper-lead-throughput-s2-1105-184147-5c73"
+    "copper-lead-throughput-s0-1106-072914-2961",
+    "copper-lead-throughput-s1-1106-072915-b1a4",
+    "copper-lead-throughput-s2-1106-072916-22bd"
    ]
   },
   "reference": {
@@ -111,13 +215,19 @@
    ],
    "mean": 1053.4,
    "episodes": [
-    "copper-lead-throughput-s0-1105-184148-b1f0",
-    "copper-lead-throughput-s1-1105-184150-8f44",
-    "copper-lead-throughput-s2-1105-184152-5058"
+    "copper-lead-throughput-s0-1106-072917-513c",
+    "copper-lead-throughput-s1-1106-072919-f322",
+    "copper-lead-throughput-s2-1106-072920-20bb"
    ]
   },
-  "fingerprint": "3f68484ea136a177",
-  "generated": "2026-11-05"
+  "fingerprint": "f7f64f600c5639cd",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "8f26e3527b776f2d",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "lab/graphite-chain": {
   "idle": {
@@ -133,9 +243,9 @@
    ],
    "mean": 0.0,
    "episodes": [
-    "graphite-chain-s0-1105-184153-9f4b",
-    "graphite-chain-s1-1105-184154-fd23",
-    "graphite-chain-s2-1105-184155-f0a4"
+    "graphite-chain-s0-1106-072922-5481",
+    "graphite-chain-s1-1106-072923-d681",
+    "graphite-chain-s2-1106-072924-2717"
    ]
   },
   "reference": {
@@ -151,13 +261,19 @@
    ],
    "mean": 120.0,
    "episodes": [
-    "graphite-chain-s0-1105-184157-fa92",
-    "graphite-chain-s1-1105-184158-1bb0",
-    "graphite-chain-s2-1105-184159-72fc"
+    "graphite-chain-s0-1106-072925-f95a",
+    "graphite-chain-s1-1106-072926-cb1f",
+    "graphite-chain-s2-1106-072928-dd59"
    ]
   },
-  "fingerprint": "aa8ea5f05d7fc811",
-  "generated": "2026-11-05"
+  "fingerprint": "a541747fd918ec3b",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "b2ce83111a3a836f",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "lab/power-grid": {
   "idle": {
@@ -173,9 +289,9 @@
    ],
    "mean": 0.0,
    "episodes": [
-    "power-grid-s0-1105-184208-62fe",
-    "power-grid-s1-1105-184209-62b5",
-    "power-grid-s2-1105-184211-236a"
+    "power-grid-s0-1106-072937-1e41",
+    "power-grid-s1-1106-072938-7be2",
+    "power-grid-s2-1106-072939-2f4e"
    ]
   },
   "reference": {
@@ -191,13 +307,19 @@
    ],
    "mean": 897.209,
    "episodes": [
-    "power-grid-s0-1105-184212-a6d9",
-    "power-grid-s1-1105-184214-4217",
-    "power-grid-s2-1105-184216-6a6a"
+    "power-grid-s0-1106-072940-3421",
+    "power-grid-s1-1106-072942-d8ab",
+    "power-grid-s2-1106-072944-f69c"
    ]
   },
-  "fingerprint": "9d64446d123f8110",
-  "generated": "2026-11-05"
+  "fingerprint": "a2809f3ae136f1c5",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "54dcb9248d9673d2",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "lab/silicon-power": {
   "idle": {
@@ -213,9 +335,9 @@
    ],
    "mean": 0.0,
    "episodes": [
-    "silicon-power-s0-1105-184201-fa0f",
-    "silicon-power-s1-1105-184202-5327",
-    "silicon-power-s2-1105-184203-a11d"
+    "silicon-power-s0-1106-072929-ddb8",
+    "silicon-power-s1-1106-072930-9f21",
+    "silicon-power-s2-1106-072931-97c1"
    ]
   },
   "reference": {
@@ -231,13 +353,19 @@
    ],
    "mean": 90.0,
    "episodes": [
-    "silicon-power-s0-1105-184204-4450",
-    "silicon-power-s1-1105-184205-fb3f",
-    "silicon-power-s2-1105-184207-3e13"
+    "silicon-power-s0-1106-072933-7c32",
+    "silicon-power-s1-1106-072934-0d63",
+    "silicon-power-s2-1106-072935-9ad2"
    ]
   },
-  "fingerprint": "24ad77563ee38fa8",
-  "generated": "2026-11-05"
+  "fingerprint": "bcb34fc42e48eb46",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "664931e46ddc7aab",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "survival/craters-12": {
   "idle": {
@@ -253,9 +381,9 @@
    ],
    "mean": 5,
    "episodes": [
-    "craters-12-s0-1105-184249-d2de",
-    "craters-12-s1-1105-184250-0126",
-    "craters-12-s2-1105-184252-eb2a"
+    "craters-12-s0-1106-073012-2a8c",
+    "craters-12-s1-1106-073014-52c8",
+    "craters-12-s2-1106-073015-938b"
    ]
   },
   "reference": {
@@ -265,19 +393,25 @@
     2
    ],
    "raw": [
-    10,
-    8,
+    12,
+    12,
     12
    ],
-   "mean": 10,
+   "mean": 12,
    "episodes": [
-    "craters-12-s0-1105-184253-0b0d",
-    "craters-12-s1-1105-184256-f355",
-    "craters-12-s2-1105-184258-e8ca"
+    "craters-12-s0-1106-073017-bf08",
+    "craters-12-s1-1106-073019-e23f",
+    "craters-12-s2-1106-073022-e240"
    ]
   },
-  "fingerprint": "12e0d8b49edff16f",
-  "generated": "2026-11-05"
+  "fingerprint": "9a1e9dd38756cd75",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "12e0d8b49edff16f",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "survival/frozen-forest-15": {
   "idle": {
@@ -293,9 +427,9 @@
    ],
    "mean": 1,
    "episodes": [
-    "frozen-forest-15-s0-1105-184235-efa1",
-    "frozen-forest-15-s1-1105-184236-6c30",
-    "frozen-forest-15-s2-1105-184237-c48d"
+    "frozen-forest-15-s0-1106-073000-8e39",
+    "frozen-forest-15-s1-1106-073001-bfc3",
+    "frozen-forest-15-s2-1106-073002-ecf6"
    ]
   },
   "reference": {
@@ -311,13 +445,19 @@
    ],
    "mean": 13,
    "episodes": [
-    "frozen-forest-15-s0-1105-184238-b39d",
-    "frozen-forest-15-s1-1105-184242-e5bb",
-    "frozen-forest-15-s2-1105-184245-e9b8"
+    "frozen-forest-15-s0-1106-073004-e07b",
+    "frozen-forest-15-s1-1106-073006-e8ff",
+    "frozen-forest-15-s2-1106-073009-2a9b"
    ]
   },
-  "fingerprint": "054908a8521143fd",
-  "generated": "2026-11-05"
+  "fingerprint": "c2f07d5ece30c31d",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "0081c6952fb6590b",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "survival/ground-zero-15": {
   "idle": {
@@ -333,9 +473,9 @@
    ],
    "mean": 1,
    "episodes": [
-    "ground-zero-15-s0-1105-184219-2e85",
-    "ground-zero-15-s1-1105-184220-db4d",
-    "ground-zero-15-s2-1105-184221-74d9"
+    "ground-zero-15-s0-1106-072946-00b9",
+    "ground-zero-15-s1-1106-072947-0bd3",
+    "ground-zero-15-s2-1106-072949-cca8"
    ]
   },
   "reference": {
@@ -351,13 +491,19 @@
    ],
    "mean": 15,
    "episodes": [
-    "ground-zero-15-s0-1105-184223-2676",
-    "ground-zero-15-s1-1105-184227-86c2",
-    "ground-zero-15-s2-1105-184231-29f3"
+    "ground-zero-15-s0-1106-072950-aa31",
+    "ground-zero-15-s1-1106-072953-334b",
+    "ground-zero-15-s2-1106-072957-ce76"
    ]
   },
-  "fingerprint": "1e319a9be16a9f7c",
-  "generated": "2026-11-05"
+  "fingerprint": "721f012f536f3aed",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "b286011f719bf724",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  },
  "survival/stained-mountains-10": {
   "idle": {
@@ -373,9 +519,9 @@
    ],
    "mean": 1,
    "episodes": [
-    "stained-mountains-10-s0-1105-184301-0d34",
-    "stained-mountains-10-s1-1105-184302-56ae",
-    "stained-mountains-10-s2-1105-184303-8464"
+    "stained-mountains-10-s0-1106-073025-23e6",
+    "stained-mountains-10-s1-1106-073026-a8d7",
+    "stained-mountains-10-s2-1106-073027-3861"
    ]
   },
   "reference": {
@@ -385,18 +531,24 @@
     2
    ],
    "raw": [
-    8,
-    8,
-    8
+    10,
+    10,
+    10
    ],
-   "mean": 8,
+   "mean": 10,
    "episodes": [
-    "stained-mountains-10-s0-1105-184304-a2f3",
-    "stained-mountains-10-s1-1105-184308-a2c8",
-    "stained-mountains-10-s2-1105-184311-6d2e"
+    "stained-mountains-10-s0-1106-073029-7456",
+    "stained-mountains-10-s1-1106-073032-ce53",
+    "stained-mountains-10-s2-1106-073035-fdce"
    ]
   },
-  "fingerprint": "9f1d6b1aef1071d8",
-  "generated": "2026-11-05"
+  "fingerprint": "5149a4b8befd4a86",
+  "generated": "2026-11-06",
+  "fingerprint_parts": {
+   "scenario": "4236a020c731d3a8",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311"
+  }
  }
 }

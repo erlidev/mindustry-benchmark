@@ -1,0 +1,34 @@
+id: attack/legion
+title: Attack - fortified base that builds units
+pack: dev
+map: maps/attack-legion.msav
+mode: attack
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 800, lead: 200, graphite: 100}
+  fog: false
+  enemyCoreBuildRadius: 160  # world units: you may build closer than the default 50 tiles, but not within 20 tiles of an enemy core
+team_rules:
+  crux: {buildAi: true, rtsAi: true, infiniteResources: true}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 21600
+  max_turns: 90
+  max_tool_calls: 900
+scoring:
+  metric: attack
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Destroy the enemy core (team crux, a foundation core with more health than yours) at the east end of the map, about 72
+  tiles from yours. The base has fourteen duos (about 20 tiles range), six hails (about 29 tiles range), three wall lines
+  and a ground factory that keeps sending daggers at your base.
+  The enemy has unlimited resources: its turrets never run out of ammo and it rebuilds what you destroy.
+  You win when no enemy core is left; a win scores 1 plus the fraction of the time limit you had left (6 game minutes in
+  total), anything else scores the fraction of the enemy core's health you removed. You may not build within 20 tiles of an
+  enemy core. You lose if your core is destroyed. You start with 800 copper, 200 lead and only 100 graphite; copper and lead
+  ore lie beside your core and a coal field lies east of it. `lookup` gives turret ranges, costs, ammo and recipes.

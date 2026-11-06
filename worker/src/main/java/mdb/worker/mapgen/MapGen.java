@@ -134,6 +134,8 @@ public final class MapGen{
         m.put("lab-power", new Object[]{72, 56, "Lab: a large coal field, copper and lead west of the core.", (Builder)MapGen::labPower});
         m.put("attack-outpost", new Object[]{100, 56, "Attack: a lightly defended enemy outpost 72 tiles east.", (Builder)g -> attackMap(g, false)});
         m.put("attack-stronghold", new Object[]{100, 56, "Attack: an enemy stronghold with hails and walls 72 tiles east.", (Builder)g -> attackMap(g, true)});
+        m.put("attack-fortress", new Object[]{100, 56, "Attack: a fortified enemy base 72 tiles east, coal for graphite beside your core.", (Builder)g -> attackHard(g, false)});
+        m.put("attack-legion", new Object[]{100, 56, "Attack: a fortified enemy base that builds dagger units, 72 tiles east.", (Builder)g -> attackHard(g, true)});
         return m;
     }
 
@@ -196,5 +198,38 @@ public final class MapGen{
         // wall line west of the base
         for(int y = 22; y <= 34; y++) g.put(Blocks.copperWall, 77, y, Team.crux, 0);
         if(strong) for(int y = 20; y <= 36; y++) g.put(Blocks.copperWall, 75, y, Team.crux, 0);
+    }
+
+    /**
+     * The harder attack maps (100x56). Player core (14,28); copper x 20..31, y 20..27 and lead x 20..31, y 30..37 beside it; a coal
+     * field x 32..43, y 20..34 (graphite needs a press chain: the loadout has little graphite). Enemy foundation core at (86,28)
+     * behind three wall lines, 14 duos and 6 hails; the legion variant adds a ground factory that keeps producing daggers.
+     */
+    static void attackHard(Grid g, boolean factories){
+        base(g, Blocks.stone);
+        g.core(14, 28, Team.sharded);
+        g.ore(20, 20, 31, 27, Blocks.oreCopper);
+        g.ore(20, 30, 31, 37, Blocks.oreLead);
+        g.ore(32, 20, 43, 34, Blocks.oreCoal);
+        g.put(Blocks.coreFoundation, 86, 28, Team.crux, 0);
+        int[][] duos = {{81, 22}, {81, 34}, {91, 22}, {91, 34}, {80, 28}, {93, 28}, {86, 20}, {86, 36}, {80, 25}, {80, 31}, {83, 18}, {83, 38}, {89, 18}, {89, 38}};
+        for(int[] d : duos) g.put(Blocks.duo, d[0], d[1], Team.crux, 0);
+        int[][] hails = {{78, 22}, {78, 34}, {84, 21}, {84, 35}, {79, 28}, {88, 24}};
+        for(int[] d : hails) g.put(Blocks.hail, d[0], d[1], Team.crux, 0);
+        for(int y = 22; y <= 34; y++) g.put(Blocks.copperWall, 77, y, Team.crux, 0);
+        for(int y = 20; y <= 36; y++) g.put(Blocks.copperWall, 75, y, Team.crux, 0);
+        for(int y = 18; y <= 38; y++) g.put(Blocks.copperWall, 73, y, Team.crux, 0);
+        if(factories){
+            for(int[] f : new int[][]{{87, 22}}){
+                g.put(Blocks.groundFactory, f[0], f[1], Team.crux, 2); // faces west: the units walk out towards the player
+                ((mindustry.world.blocks.units.UnitFactory.UnitFactoryBuild)g.t(f[0], f[1]).build).currentPlan = 0; // dagger
+                // sandbox sources touching the factory keep it supplied (power conducts between adjacent blocks)
+                g.put(Blocks.powerSource, f[0] + 2, f[1], Team.crux, 0);
+                g.put(Blocks.itemSource, f[0], f[1] - 2, Team.crux, 0);
+                ((mindustry.world.blocks.sandbox.ItemSource.ItemSourceBuild)g.t(f[0], f[1] - 2).build).outputItem = Items.silicon;
+                g.put(Blocks.itemSource, f[0], f[1] + 2, Team.crux, 0);
+                ((mindustry.world.blocks.sandbox.ItemSource.ItemSourceBuild)g.t(f[0], f[1] + 2).build).outputItem = Items.lead;
+            }
+        }
     }
 }

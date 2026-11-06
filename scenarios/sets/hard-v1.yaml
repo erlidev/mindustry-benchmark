@@ -1,0 +1,7 @@
+# Harder tier of the public development pack (`mdb run --scenario-set hard-v1`): the easy tier is core-v1. Scarce graphite, a
+# stronger enemy base and a short clock; attack/legion adds an enemy factory that keeps sending daggers.
+id: hard-v1
+title: Harder attack scenarios
+scenarios:
+  - attack/fortress
+  - attack/legion
