@@ -1,0 +1,179 @@
+"""``mdb replay <episode>``: re-simulate an episode from its initial state, seed and ``actions.jsonl`` in a fresh worker.
+
+Per turn the replay applies the logged actions at the logged tick (one ``apply_actions`` call with exactly the list the
+live service submitted, in order), then advances the same chunks of ticks. It compares the state hash at every keyframe
+(``keyframes.jsonl``) and at the end, and recomputes the score from the replayed outcome. Exit status 0 means an exact match.
+No tool calls, harness or model are involved: the log alone determines the game (spec: "Timing model", "Audit").
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from .scenario import parse_scenario
+from .scoring import score_episode
+from .worker_client import WorkerClient
+
+SERVICE_JVM_ARGS = ("-XX:+UseSerialGC", "-Xmx512m", "-Xss4m")
+
+
+def _jsonl(p: Path) -> list[dict[str, Any]]:
+    if not p.is_file():
+        return []
+    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+
+
+def resolve_run_dir(ref: str, runs: str | Path) -> Path:
+    p = Path(ref)
+    if (p / "episode.json").is_file():
+        return p
+    q = Path(runs) / ref
+    if (q / "episode.json").is_file():
+        return q
+    near = sorted(x.name for x in Path(runs).glob(f"*{ref}*") if (x / "episode.json").is_file())
+    raise FileNotFoundError(
+        f"no episode '{ref}' under {runs}" + (f"; did you mean {', '.join(near[:3])}?" if near else "")
+    )
+
+
+def replay_episode(
+    run_dir: Path,
+    *,
+    worker: Any | None = None,
+    from_initial_save: bool = False,
+    jvm_args: tuple[str, ...] = SERVICE_JVM_ARGS,
+    log: Any = print,
+) -> dict[str, Any]:
+    """Replay and verify. Returns a report; ``report['match']`` is True when every check passed."""
+    ep = json.loads((run_dir / "episode.json").read_text())
+    metrics = (
+        json.loads((run_dir / "metrics.json").read_text()) if (run_dir / "metrics.json").is_file() else None
+    )
+    scenario = parse_scenario(ep["scenario"], str(run_dir / "episode.json"))
+    rows = _jsonl(run_dir / "actions.jsonl")
+    keyframes = {k["turn"]: k for k in _jsonl(run_dir / "keyframes.jsonl")}
+    checks: list[dict[str, Any]] = []
+    t0 = time.time()
+
+    def check(name: str, expected: Any, got: Any, **kw: Any) -> None:
+        ok = expected == got
+        checks.append({"check": name, "ok": ok, "expected": expected, "got": got, **kw})
+        if not ok:
+            log(f"  MISMATCH {name}: expected {expected!r}, replay {got!r} {kw or ''}")
+
+    own = worker is None
+    w = worker or WorkerClient(run_dir / "replay-data", jvm_args=jvm_args)
+    outcome: dict[str, Any] = {}
+    try:
+        w.start()
+        # the same calls, in the same order, as Episode.start
+        slots = ep["slots"]
+        load = w.load(
+            scenario.map, scenario.mode, scenario.rules or None, ep["seed"], scenario.team_rules or None
+        )
+        if from_initial_save:  # restore wipes the world's players, so they are added afterwards
+            snap = {
+                "save": (run_dir / "initial.msav").read_bytes(),
+                "extras": json.loads((run_dir / "initial.extras.json").read_text()),
+            }
+            w.restore(snap)
+        for s in slots:
+            w.call("add_player", {"slot": s["index"], "team": s["team"], "name": f"agent{s['index']}"})
+        w.call("map_info")
+        if not from_initial_save:
+            w.snapshot()
+        h0 = (w.state_hash() or {}).get("state_hash")
+        if ep.get("initial_state_hash"):
+            check("initial_state_hash", ep["initial_state_hash"], h0)
+        else:
+            log("  (no initial_state_hash in episode.json: older log, initial state not checked)")
+        check("initial_tick", 0, int(load.get("tick", 0)))
+        buildings_lost = 0
+        game_over: dict[str, Any] | None = None
+        tick = int(load.get("tick", 0))
+        for row in rows:
+            slot = row["slot"]
+            check(f"turn {row['turn']} apply_tick", row.get("apply_tick", row["tick"]), tick)
+            actions = row.get("submitted") or row.get("actions") or []
+            if actions:
+                payload = [{k: v for k, v in a.items() if k not in ("id", "tool")} for a in actions]
+                w.call("apply_actions", {"slot": slot, "actions": payload})
+            steps = row.get("steps") or ([row["advanced"]] if row.get("advanced") else [])
+            ran = 0
+            for n in steps:
+                r = w.step(int(n))
+                ran += r["ticks"]
+                tick = int(r["tick"]) if "tick" in r else tick + r["ticks"]
+                for e in r.get("events", []):
+                    if e.get("type") == "building_destroyed":
+                        buildings_lost += int(e.get("n", 1))
+                    elif e.get("type") == "game_over":
+                        game_over = {"winner": e.get("winner"), "won": bool(e.get("won"))}
+            check(f"turn {row['turn']} tick_after", row["tick_after"], tick)
+            kf = keyframes.get(row["turn"])
+            if kf:
+                w.snapshot()  # the live service snapshotted here before hashing
+                h = (w.state_hash() or {}).get("state_hash")
+                check(f"keyframe turn {kf['turn']} state_hash", kf["state_hash"], h, tick=kf["tick"])
+        # final outcome, as Episode._finish computes it
+        digest = w.call("digest", {"slot": slots[0]["index"] if slots else 0, "waves": 0})
+        cores = digest.get("cores") or []
+        core_hp = min((c["hp"] for c in cores), default=0.0)
+        obs = w.observe()
+        outcome = {
+            "wave": int(obs.get("wave", 1)),
+            "won": bool(game_over and game_over.get("won")),
+            "lost": bool(game_over and not game_over.get("won")),
+            "core_hp": core_hp,
+            "buildings_lost": buildings_lost,
+            "tick": int(obs.get("tick", tick)),
+            "final_state_hash": obs.get("state_hash"),
+        }
+        score = score_episode(scenario, outcome)
+        if metrics is not None:
+            mo = metrics.get("outcome") or {}
+            for k in ("wave", "won", "lost", "buildings_lost", "tick", "final_state_hash"):
+                if k in mo:
+                    check(f"final {k}", mo[k], outcome[k])
+            check("final core_hp", round(mo.get("core_hp", 0.0), 3), round(core_hp, 3))
+            for k in ("raw", "normalized", "tie_breaks", "superhuman_margin"):
+                check(f"score.{k}", metrics["score"].get(k), score.get(k))
+    finally:
+        if own:
+            w.close()
+    report = {
+        "episode": ep["id"],
+        "match": all(c["ok"] for c in checks),
+        "checks": len(checks),
+        "failed": [c for c in checks if not c["ok"]],
+        "keyframes_checked": sum(1 for c in checks if c["check"].startswith("keyframe")),
+        "turns": len(rows),
+        "from_initial_save": from_initial_save,
+        "replayed_outcome": outcome,
+        "replay_seconds": round(time.time() - t0, 1),
+    }
+    return report
+
+
+def cmd_replay(args: Any) -> int:
+    try:
+        run_dir = resolve_run_dir(args.episode, args.runs)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    print(
+        f"replaying {run_dir.name}"
+        + (" from initial.msav" if args.from_initial_save else " from the scenario and seed")
+    )
+    report = replay_episode(run_dir, from_initial_save=args.from_initial_save)
+    (run_dir / "replay.json").write_text(json.dumps(report, indent=1, default=str))
+    out = report["replayed_outcome"]
+    print(
+        f"{'EXACT MATCH' if report['match'] else 'MISMATCH'}: {report['turns']} turns, {report['keyframes_checked']} keyframe hashes, "
+        f"final hash {str(out.get('final_state_hash'))[:16]}..., wave {out.get('wave')}, "
+        f"{report['checks'] - len(report['failed'])}/{report['checks']} checks passed, {report['replay_seconds']} s"
+    )
+    return 0 if report["match"] else 1

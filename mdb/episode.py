@@ -193,6 +193,7 @@ class Episode:
                 snap = self.worker.snapshot()
                 self.runlog.write_bytes("initial.msav", snap["save"])
                 self.runlog.write_json("initial.extras.json", snap.get("extras") or {})
+                self.initial_state_hash = (self.worker.state_hash() or {}).get("state_hash")
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"
                 self._abort_worker()
@@ -881,8 +882,11 @@ class Episode:
         # 2. advance: minimum first (no early exit except game over), then until the condition
         events: list[dict[str, Any]] = []
         ran, reason = 0, "max_ticks"
+        steps: list[int] = []  # ticks of each worker.step call, in order (replay repeats the same chunks)
         first = min(min_adv, adv)
         r1 = self.worker.step(first) if first > 0 else {"ticks": 0, "reason": "max_ticks", "events": []}
+        if first > 0:
+            steps.append(int(r1["ticks"]))
         ran += r1["ticks"]
         events += r1.get("events", [])
         reason = r1["reason"]
@@ -894,6 +898,7 @@ class Episode:
                 reason = hit
         if not over and reason == "max_ticks" and adv > ran:
             r2 = self.worker.step(adv - ran, until or None)
+            steps.append(int(r2["ticks"]))
             ran += r2["ticks"]
             events += r2.get("events", [])
             reason = r2["reason"]
@@ -915,9 +920,13 @@ class Episode:
                 "turn": self.turns_done,
                 "slot": slot.index,
                 "tick": tick_before,
+                "apply_tick": tick_before,
                 "actions": [{"id": f"p{p.id}", "tool": p.tool, **p.action} for p in applied],
+                # everything handed to the worker's apply_actions, in order (incl. actions it then dropped); replay feeds this
+                "submitted": self._submitted if len(self._submitted) != len(applied) else None,
                 "dropped": [{"id": d["id"], "code": d["code"]} for d in dropped],
                 "advanced": ran,
+                "steps": steps,
                 "tick_after": self.tick,
                 "until": until or None,
                 "reason": reason,
@@ -958,6 +967,7 @@ class Episode:
 
     def _apply_pending(self, slot: Slot) -> tuple[list[Pending], list[dict[str, Any]]]:
         pend, slot.pending = slot.pending, []
+        self._submitted = [{"id": f"p{p.id}", "tool": p.tool, **p.action} for p in pend]
         if not pend:
             return [], []
         res = self.worker.call("apply_actions", {"slot": slot.index, "actions": [p.action for p in pend]})
@@ -1127,6 +1137,22 @@ class Episode:
                             self.error = str(e)
                             self._finish("engine_error")
 
+    def report_tokens(self, turn: int, output_tokens: int, input_tokens: int = 0, **extra: Any) -> None:
+        """Harness-reported token counts for one turn (operator API). Accepted after the episode ended too (the last
+        turn's tokens arrive after the finishing ``wait``); then ``metrics.json`` is rewritten with the new totals."""
+        with self.lock:
+            self.output_tokens += max(0, int(output_tokens))
+            self.input_tokens += max(0, int(input_tokens))
+            row = {"turn": int(turn), "output_tokens": int(output_tokens), "input_tokens": int(input_tokens)}
+            row.update({k: v for k, v in extra.items() if isinstance(v, (int, float, str, bool))})
+            with open(self.run_dir / "tokens.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, separators=(",", ":")) + "\n")
+            if self.result is not None:
+                eff = self.result["efficiency"]
+                eff["output_tokens"] = self.output_tokens
+                eff["input_tokens"] = self.input_tokens
+                self.runlog.write_json("metrics.json", self.result)
+
     def abort(self, reason: str = "aborted") -> None:
         with self.lock:
             if not self.finished:
@@ -1199,6 +1225,8 @@ class Episode:
             "actions_per_game_minute": round(attempted / game_min, 2),
             "wall_clock_seconds": round(wall, 2),
             "forced_turns": self.forced_turns,
+            "output_tokens": self.output_tokens or None,  # harness-reported; None when no harness reported any
+            "input_tokens": self.input_tokens or None,
         }
         self.result = {
             "episode": self.id,

@@ -12,3 +12,4 @@ worker/build/
 engine/dist/
 worker/.gradle/
 uv.lock.bak
+results/

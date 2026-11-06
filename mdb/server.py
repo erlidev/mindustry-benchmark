@@ -277,7 +277,12 @@ def build_operator_app(manager: EpisodeManager, token: str, public_agent_url: st
         body = await request.json()
         try:
             ep = await anyio.to_thread.run_sync(
-                lambda: manager.create(body["scenario"], int(body.get("seed", 0)), body.get("overrides"))
+                lambda: manager.create(
+                    body["scenario"],
+                    int(body.get("seed", 0)),
+                    body.get("overrides"),
+                    extra_info=body.get("info") or None,
+                )
             )
         except KeyError:
             return fail(ApiError("invalid_params", "body needs {scenario, seed?, overrides?}"))
@@ -324,6 +329,27 @@ def build_operator_app(manager: EpisodeManager, token: str, public_agent_url: st
             headers={"Content-Disposition": f'attachment; filename="{request.path_params["id"]}.zip"'},
         )
 
+    async def tokens(request: Request) -> Response:
+        """Harness-reported token counts for one turn: body {turn, output_tokens, input_tokens?, ...}."""
+        if (r := await guard(request)) is not None:
+            return r
+        try:
+            ep = manager.get(request.path_params["id"])
+            body = await request.json()
+            await anyio.to_thread.run_sync(
+                lambda: ep.report_tokens(
+                    int(body["turn"]),
+                    int(body["output_tokens"]),
+                    int(body.get("input_tokens", 0)),
+                    **{k: v for k, v in body.items() if k not in ("turn", "output_tokens", "input_tokens")},
+                )
+            )
+        except KeyError:
+            return fail(ApiError("invalid_params", "body needs {turn, output_tokens, input_tokens?}"))
+        except (ApiError, ValueError, TypeError) as e:
+            return fail(e)
+        return JSONResponse({"output_tokens": ep.output_tokens, "input_tokens": ep.input_tokens})
+
     async def scenarios(request: Request) -> Response:
         if (r := await guard(request)) is not None:
             return r
@@ -337,6 +363,7 @@ def build_operator_app(manager: EpisodeManager, token: str, public_agent_url: st
         Route(f"{OPERATOR_PREFIX}/episodes/{{id}}", get_ep, methods=["GET"]),
         Route(f"{OPERATOR_PREFIX}/episodes/{{id}}/abort", abort, methods=["POST"]),
         Route(f"{OPERATOR_PREFIX}/episodes/{{id}}/export", export, methods=["GET"]),
+        Route(f"{OPERATOR_PREFIX}/episodes/{{id}}/tokens", tokens, methods=["POST"]),
         Route(f"{OPERATOR_PREFIX}/scenarios", scenarios, methods=["GET"]),
     ]
     return Starlette(routes=routes)

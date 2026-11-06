@@ -39,6 +39,8 @@ class Timing:
     default_wait_ticks: int = 300
     turn_deadline_seconds: float = 600.0
     join_timeout_seconds: float = 300.0
+    # harness hint, not a game rule: cap on the output tokens of one model response in the reference harness
+    max_output_tokens_per_turn: int = 16_384
 
 
 @dataclass(frozen=True)
@@ -196,6 +198,12 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
             86_400,
             integer=False,
         ),
+        max_output_tokens_per_turn=_num(
+            "timing.max_output_tokens_per_turn",
+            t.get("max_output_tokens_per_turn", d.max_output_tokens_per_turn),
+            256,
+            200_000,
+        ),
         join_timeout_seconds=_num(
             "timing.join_timeout_seconds",
             t.get("join_timeout_seconds", d.join_timeout_seconds),
@@ -245,7 +253,12 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
 
 def list_scenarios(root: Path | None = None) -> list[str]:
     root = root or SCENARIO_DIR
-    return sorted(str(p.relative_to(root).with_suffix("")) for p in root.glob("**/*.yaml"))
+    # scenarios/sets/ holds scenario-set lists (see mdb/run.py), not scenarios
+    return sorted(
+        str(p.relative_to(root).with_suffix(""))
+        for p in root.glob("**/*.yaml")
+        if p.relative_to(root).parts[0] != "sets"
+    )
 
 
 def load_scenario(ref: str | Path, root: Path | None = None) -> Scenario:

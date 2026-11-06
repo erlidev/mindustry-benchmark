@@ -1,0 +1,6 @@
+# Scenario set for `mdb run --scenario-set core-v1`. Each entry is a scenario id (scenarios/<id>.yaml), or
+# {scenario: <id>, overrides: {timing: {...}}}. Contains what exists today; more packs are added here.
+id: core-v1
+title: Core public development set
+scenarios:
+  - survival/ground-zero-15

@@ -1,4 +1,4 @@
-"""Operator CLI: ``mdb serve``, ``mdb episode create|list|status|abort|export``, ``mdb mcp-stdio``, ``mdb baseline``."""
+"""Operator CLI: ``mdb serve``, ``mdb episode ...``, ``mdb mcp-stdio``, ``mdb baseline``, ``mdb run``, ``mdb replay``, ``mdb leaderboard``."""
 
 from __future__ import annotations
 
@@ -284,6 +284,29 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--seeds", default="0,1,2", help="comma-separated seeds")
     b.add_argument("--max-episodes", type=int, default=1)
     b.set_defaults(fn=cmd_baseline)
+
+    r = sub.add_parser("run", help="run a scenario set with the reference harness and write a results bundle")
+    r.add_argument("--scenario-set", required=True, help="scenarios/sets/<name>.yaml (e.g. core-v1) or a path")
+    r.add_argument("--model", required=True, help="model id from harness/models.yaml (or mock-idle / mock-builder)")
+    r.add_argument("--harness", default="reference", help="only 'reference' runs here (Systems track: docs/harness.md)")
+    r.add_argument("--seeds", default="5", help="N = seeds 0..N-1 (default 5), or a comma list like 0,3,7")
+    r.add_argument("--concurrency", type=int, default=1, help="concurrent episodes = worker JVMs (default 1)")
+    r.add_argument("--results", default="results", help="results directory (default ./results)")
+    r.add_argument("--name", help="bundle name (default <set>_<model>_<harness>_<time>)")
+    r.add_argument("--models-file", help="model config file (default harness/models.yaml)")
+    r.set_defaults(fn=lambda a: __import__("mdb.run", fromlist=["cmd_run"]).cmd_run(a))
+
+    rp = sub.add_parser("replay", help="re-simulate an episode from its action log and verify hashes and score")
+    rp.add_argument("episode", help="episode id (under --runs) or a run directory")
+    rp.add_argument("--from-initial-save", action="store_true", help="start from initial.msav instead of re-loading the map")
+    rp.set_defaults(fn=lambda a: __import__("mdb.replay", fromlist=["cmd_replay"]).cmd_replay(a))
+
+    lb = sub.add_parser("leaderboard", help="aggregate results bundles: means, 95%% bootstrap CIs, margins, efficiency")
+    lb.add_argument("bundles", nargs="+", help="results/<bundle> directories")
+    lb.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    lb.add_argument("--out", help="also write leaderboard.md and leaderboard.json into this directory")
+    lb.add_argument("--include-errors", action="store_true", help="include episodes lost to provider/harness failures")
+    lb.set_defaults(fn=lambda a: __import__("mdb.leaderboard", fromlist=["cmd_leaderboard"]).cmd_leaderboard(a))
 
     args = p.parse_args(argv)
     return args.fn(args)

@@ -1,0 +1,34 @@
+# Fixed per-model settings of the reference harness (spec: "Reference harness behaviour"). One entry per model that appears
+# on the Models track; the whole entry is copied into the results bundle (harness.json) and every episode's episode.json.
+# Change a model's reasoning setting = a different leaderboard row, so give it a new id (e.g. claude-sonnet-5-5-high).
+# API model names and reasoning options are the provider's; the owner keeps this file current. `mock-idle` and
+# `mock-builder` (scripted, no network) need no entry.
+models:
+  claude-sonnet-5-5:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    reasoning: {thinking: {type: adaptive, display: summarized}, effort: medium}
+  claude-haiku-5-5:
+    provider: anthropic
+    model: claude-haiku-5-5
+    reasoning: {thinking: {type: adaptive, display: summarized}, effort: medium}
+  claude-opus-5-5:
+    provider: anthropic
+    model: claude-opus-5-5
+    reasoning: {thinking: {type: adaptive, display: summarized}, effort: medium}
+  gpt-5:
+    provider: openai          # Responses API
+    model: gpt-5
+    reasoning: {effort: medium, summary: auto}
+    api_key_env: OPENAI_API_KEY
+  openrouter-example:
+    provider: openai-chat     # any OpenAI-compatible chat-completions endpoint
+    model: anthropic/claude-sonnet-5-5
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    max_tokens_param: max_tokens
+  lmstudio-local:
+    provider: openai-chat
+    model: local-model       # the model name LM Studio shows; any key is accepted
+    base_url: http://127.0.0.1:1234/v1
+    max_tokens_param: max_tokens
