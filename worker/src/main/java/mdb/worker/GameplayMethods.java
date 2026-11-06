@@ -51,6 +51,16 @@ public final class GameplayMethods{
             return Jx.obj("players", a);
         });
 
+        // Hand transfers run during the advance (Transfers); the service keeps a wait going until the queue is empty or clears it.
+        rpc.register("transfers_pending", p -> {
+            engine.requireGame();
+            return Jx.obj("n", Transfers.pending(players.require((int)p.integer("slot", 0))));
+        });
+        rpc.register("transfers_clear", p -> {
+            engine.requireGame();
+            return Jx.obj("n", Transfers.clear(players.require((int)p.integer("slot", 0)), p.str("why", "the wait ended first")));
+        });
+
         rpc.register("validate_actions", p -> runActions(engine, p, false));
         rpc.register("apply_actions", p -> runActions(engine, p, true));
 

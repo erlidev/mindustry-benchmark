@@ -131,6 +131,10 @@ public final class CoreMethods{
         r.put("infinite_resources", state.rules.infiniteResources);
         r.put("can_game_over", state.rules.canGameOver);
         r.put("fog", state.rules.fog);
+        r.put("static_fog", state.rules.staticFog);
+        r.put("lighting", state.rules.lighting);
+        r.put("ambient_alpha", (double)state.rules.ambientLight.a);
+        r.put("limit_map_area", state.rules.limitMapArea);
         r.put("objectives", state.rules.objectives.all.size);
         r.put("schematics_allowed", state.rules.schematicsAllowed);
         r.put("unit_cap", state.rules.unitCap);

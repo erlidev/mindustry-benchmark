@@ -51,6 +51,11 @@ public class Actions{
         final boolean apply;
         boolean strictRange, checkResources = true;
         float ux, uy;
+        /** The stack the unit would carry after the transfers queued earlier in this batch (null = nothing). */
+        Item carryItem;
+        int carryAmount;
+        /** Items earlier takes of this batch will remove, keyed by building position and item id. */
+        final IntMap<ObjectIntMap<Item>> taken = new IntMap<>();
         final ObjectIntMap<Item> reserved = new ObjectIntMap<>();
         /** Footprint tile -> plan (block + origin) claimed by earlier actions of this batch. */
         final IntMap<BuildPlan> claimed = new IntMap<>();
@@ -94,6 +99,10 @@ public class Actions{
         if(u != null){
             c.ux = u.x;
             c.uy = u.y;
+            if(u.stack.amount > 0){
+                c.carryItem = u.item();
+                c.carryAmount = u.stack.amount;
+            }
         }
         if(Jx.has(opts, "assume")){
             int[] p = ConfigValues.point(opts.get("assume"));
@@ -826,49 +835,62 @@ public class Actions{
 
     // ------------------------------------------------------------------ items, chat, ping
 
+    /**
+     * Hand transfer with human costs (human parity): validated against the unit's capacity and stack as it will be after the
+     * earlier transfers of the batch, and against the range from where the unit will be (a move_unit queued earlier counts).
+     * Applying only queues it: {@link Transfers} runs it during the advance at the pace of itemDepositCooldown, waiting for the unit to arrive.
+     */
     private Jval transferItems(Ctx c, Jval a){
         int[] p = xy(a);
         Building b = requireBuilding(c, p[0], p[1], true);
         Unit u = requireUnit(c);
         String mode = Jx.str(a, "mode", "take");
-        float dst = u.dst(b);
+        float dst = Mathf.dst(c.ux, c.uy, b.x, b.y);
         if(dst > itemTransferRange){
-            throw new ActionError("out_of_range", "building is " + Mathf.round(dst / tilesize) + " tiles away; item transfer range is " + (int)(itemTransferRange / tilesize) + " tiles (" + (int)itemTransferRange + " world units). Use move_unit first")
+            throw new ActionError("out_of_range", "building is " + Mathf.round(dst / tilesize) + " tiles away; item transfer range is " + (int)(itemTransferRange / tilesize) + " tiles (" + (int)itemTransferRange + " world units). Use move_unit first (a move queued before the transfer counts)")
                 .with("distance", Mathf.round(dst / tilesize)).with("range", (int)(itemTransferRange / tilesize));
         }
         if(b.items == null) throw new ActionError("invalid_transfer", b.block.name + " holds no items");
-        Player pl = player(c);
         if(mode.equals("take")){
             Item item = Names.item(Jx.str(a, "item", null));
             int amount = Jx.integer(a, "amount", 0);
             if(amount <= 0) throw new ActionError("invalid_params", "amount must be a positive integer");
-            if(!b.items.has(item)) throw new ActionError("invalid_transfer", b.block.name + " has no " + item.name);
-            int fit = u.maxAccepted(item);
-            if(fit <= 0) throw new ActionError("unit_full", "the unit already carries " + (u.stack.amount > 0 ? u.stack.amount + " " + u.item().name : "something") + " and cannot take " + item.name)
-                .with("carrying", u.stack.amount > 0 ? u.item().name : null);
-            int moved = Math.min(Math.min(fit, amount), b.items.get(item));
-            if(c.apply){
-                try{
-                    InputHandler.requestItem(pl, b, item, amount);
-                }catch(ValidateException e){
-                    throw new ActionError("not_permitted", e.getMessage());
-                }
+            ObjectIntMap<Item> already = c.taken.get(b.pos());
+            int have = b.items.get(item) - (already == null ? 0 : already.get(item, 0));
+            if(have <= 0) throw new ActionError("invalid_transfer", b.block.name + " has no " + item.name);
+            int fit;
+            if(c.carryItem != null && c.carryAmount > 0 && c.carryItem != item){
+                fit = 0;
+            }else{
+                int have0 = c.carryItem == item ? c.carryAmount : 0;
+                fit = Math.max(0, u.type.itemCapacity - have0);
             }
-            return Jx.obj("moved", moved, "item", item.name);
+            if(fit <= 0){
+                throw new ActionError("unit_full", "the unit already carries " + (c.carryAmount > 0 ? c.carryAmount + " " + c.carryItem.name : "a full stack")
+                    + " and cannot take " + item.name + " (one item type, up to " + u.type.itemCapacity + "); give it away first")
+                    .with("carrying", c.carryAmount > 0 ? c.carryItem.name : null);
+            }
+            int moved = Math.min(Math.min(fit, amount), have);
+            if(c.apply){
+                c.slot.transfers.addLast(new Transfers.Transfer(false, p[0], p[1], item, amount));
+            }
+            if(already == null) c.taken.put(b.pos(), already = new ObjectIntMap<>());
+            already.increment(item, 0, moved);
+            c.carryItem = item;
+            c.carryAmount += moved;
+            return Jx.obj("moved", moved, "item", item.name, "carrying", c.carryAmount);
         }else if(mode.equals("give")){
-            if(u.stack.amount <= 0) throw new ActionError("invalid_transfer", "the unit carries nothing; take items first");
-            if(!b.allowDeposit()) throw new ActionError("invalid_transfer", b.block.name + " does not accept deposits");
-            int accepted = b.acceptStack(u.item(), u.stack.amount, u);
-            if(accepted <= 0) throw new ActionError("invalid_transfer", b.block.name + " does not accept " + u.item().name + " right now");
-            if(c.apply){
-                try{
-                    pl.itemDepositRate = new Ratekeeper(); // the stock limiter uses wall-clock time
-                    InputHandler.transferInventory(pl, b);
-                }catch(ValidateException e){
-                    throw new ActionError("not_permitted", e.getMessage());
-                }
+            if(c.carryAmount <= 0 || c.carryItem == null) throw new ActionError("invalid_transfer", "the unit will carry nothing; take items first (take and give can be queued in the same turn, in order)");
+            if(!b.allowDeposit()) throw new ActionError("invalid_transfer", b.block.name + " does not accept deposits in this scenario (rules.onlyDepositCore)");
+            int accepted = b.acceptStack(c.carryItem, c.carryAmount, u);
+            if(accepted <= 0){
+                throw new ActionError("invalid_transfer", b.block.name + " does not accept " + c.carryItem.name + " right now");
             }
-            return Jx.obj("moved", accepted, "item", u.item().name);
+            if(c.apply) c.slot.transfers.addLast(new Transfers.Transfer(true, p[0], p[1], null, 0));
+            int moved = accepted;
+            c.carryAmount -= moved;
+            if(c.carryAmount <= 0) c.carryItem = null;
+            return Jx.obj("moved", moved, "cooldown_ticks", Transfers.cooldownTicks(b));
         }
         throw new ActionError("invalid_params", "mode must be 'take' (building -> unit) or 'give' (unit -> building)");
     }

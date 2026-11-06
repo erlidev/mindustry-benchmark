@@ -38,6 +38,10 @@ public class PlayerManager{
         public boolean moving;
         /** True when the slot took over an existing unit (after a restore) instead of spawning one. */
         public boolean adopted;
+        /** Hand transfers waiting for their turn (range, item deposit cooldown); run by {@link Transfers#tick}. */
+        public final Queue<Transfers.Transfer> transfers = new Queue<>();
+        /** Game tick of the last item deposit by this slot (itemDepositCooldown is enforced in game time). */
+        public long lastDepositTick = Long.MIN_VALUE / 2;
 
         Slot(int id, Team team, String name, String uuid, Player player){
             this.id = id;
@@ -164,6 +168,7 @@ public class PlayerManager{
     public void beforeTick(){
         if(slots.isEmpty()) return;
         for(Slot s : slots.values()){
+            Transfers.tick(s);
             if(!s.moving) continue;
             Unit u = s.player.unit();
             if(u == null || !u.isValid()){

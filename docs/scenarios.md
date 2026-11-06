@@ -71,6 +71,16 @@ Each entry stores the seeds, per-seed raw values, mean, the episode ids, a `fing
 `load_scenario` fills `scoring.idle_baseline` / `reference` from the means (a YAML value overrides, for experiments). `tests/test_scenarios.py`
 fails when a scenario or map changed without regenerating its baselines. Regenerate after changing a reference bot too (the fingerprint does not cover bot code).
 
+## Agent-facing rules that scenarios can set
+
+* **Hand transfers** (`transfer_items`) follow human parity (AGENTS.md): in range, one item type up to the unit's capacity, take and give as separate actions, deposits spaced by the
+  destination's engine deposit cooldown in game time (`rules.itemDepositCooldown` 0.5 s, `Block.depositCooldown` 1-2 s on some turrets). Hand-feeding turrets is therefore legal but costs game time per deposit.
+  Scenarios that measure automated logistics (the four labs) set the engine rule `onlyDepositCore: true`, so hand deposits go to cores only; deliveries into the core by hand never count towards `item_rate`
+  anyway (`CoreBuild.handleStack` does not touch `coreItemCount`, only `handleItem` from blocks does).
+* **Map objectives** (`show_objectives`, default true): the active `MapObjectives` of the map (tutorial prompts on Ground Zero, Frozen Forest...) appear in the briefing and status digest as
+  `untrusted_text` with progress and marker positions. Set `show_objectives: false` only when a map's objectives would mislead (none of the dev scenarios do).
+* `get_map_info` always describes the enemy approach (spawns, route, walking times); there is no switch because it is public in the game.
+
 ## Maps and reference bots
 
 * Built-in Serpulo maps are used as shipped; two maps hold their wave timer behind world-processor tutorial logic, so those scenarios set

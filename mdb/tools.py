@@ -129,12 +129,7 @@ def _out(props: dict[str, Any] | None = None, desc: str = "") -> dict[str, Any]:
     return d
 
 
-_ACTION_OUT = _out(
-    {
-        "queued": _i("actions accepted"),
-        "ids": _s("pending ids, e.g. p3-p9"),
-    },
-)
+_ACTION_OUT = _out()  # {queued, ids}: described in the text result
 
 _DIGEST_PROPS: dict[str, Any] = {
     "tick": _i(),
@@ -187,7 +182,7 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- wait / status
     ToolDef(
         "wait",
-        "Advance up to max_ticks (60 = 1 s; default 300, max 3600), applying queued actions first. Stops early on an `until` condition, never before the minimum advance (30 ticks + 5 per action call this turn). Returns events, dropped actions and a digest.",
+        "Apply queued actions, then advance up to max_ticks (60 = 1 s). Stops early on `until`, never before the minimum advance (30 ticks + 5 per action call). Returns events, dropped actions, digest.",
         _obj(
             {
                 "max_ticks": _i("default 300, at most 3600", minimum=1),
@@ -200,7 +195,6 @@ TOOLS: tuple[ToolDef, ...] = (
                 "reason": _s("max_ticks or the condition that fired"),
                 "events": _arr(_out()),
                 "dropped": _arr(_out()),
-                **_DIGEST_PROPS,
             }
         ),
         "wait",
@@ -208,7 +202,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "get_status",
-        "Digest now: tick, wave and countdown, enemies, core hp, items with net/min, your builder, pending, budgets. full=true adds waves, power, units, cores, objectives.",
+        "Digest: tick, wave, enemies, core hp, items (net/min, income), issues (idle drills, empty turrets, no power, stalled builds), map objectives, builder, pending, budgets. full=true adds waves, power, units, cores.",
         _obj({"full": _b()}),
         _out(_DIGEST_PROPS),
         "status",
@@ -216,8 +210,8 @@ TOOLS: tuple[ToolDef, ...] = (
     # ---------------------------------------------------------------- observation
     ToolDef(
         "get_map_info",
-        "Map size, spawns, cores, playable area (outside it, building fails as `darkness`).",
-        _obj(),
+        "Size, enemy spawns (ground/air), ground route to your core with walking times, drop-zone radius, cores, playable area (outside it building fails as `darkness`), ASCII overview.",
+        _obj({"cols": _i("overview width in characters, 8-128, default 40"), "overview": _b("default true")}),
         _out(),
         "observe",
     ),
@@ -319,8 +313,8 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "screenshot",
-        "Picture of the real game for a tile rectangle (+y up, tile rulers). highlight outlines: block/unit/item names, enemies, units, cores, "
-        "damaged, spawns, path (ground route to core), plans, \"x,y\". ~400-1500 image tokens.",
+        "Picture of the real game for a tile rectangle (+y up, rulers). highlight: block/unit/item names, enemies, units, cores, damaged, "
+        'spawns, path, plans, "x,y". ~400-1500 image tokens.',
         _obj(
             {
                 "x": _i("left tile; default: around your builder"),
@@ -328,7 +322,7 @@ TOOLS: tuple[ToolDef, ...] = (
                 "w": _i("default 32", minimum=1, maximum=64),
                 "h": _i("default 32", minimum=1, maximum=64),
                 "scale": _i("px per tile, default 16; 32 allows 40 tiles/side", enum=[8, 16, 32]),
-                "highlight": _arr(_s(), "up to 8, e.g. [\"conveyor\", \"enemies\"]"),
+                "highlight": _arr(_s(), 'up to 8, e.g. ["conveyor", "enemies"]'),
                 "grid": _i("grid line every N tiles", minimum=0, maximum=64),
             },
         ),
@@ -445,7 +439,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "transfer_items",
-        "Move items between your builder and a building in range: mode take (needs item, amount) or give (deposits what you carry).",
+        "Hand-carry: take (item, amount) moves items from a building into your builder (one type, up to 30); give deposits the whole stack into a building. Within 27 tiles; take then give in one turn; deposits run 0.5-2 s apart.",
         _obj({"x": X, "y": Y, "mode": _s(enum=["take", "give"]), "item": _s(), "amount": _i()}, ["x", "y"]),
         _ACTION_OUT,
         "action",
@@ -588,6 +582,7 @@ _READ_ONLY = frozenset(
         "inspect", "list_units", "power_graphs", "wave_info", "minimap", "screenshot", "read_processor", "validate_mlog",
         "mlog_reference", "notes_read", "api_manual", "lookup", "reference_index", "read_manual", "list_content",
         "search_reference", "recipe_graph", "compare", "rules_summary",
+        "campaign_overview", "sector_info", "tech_tree",
     }
 )  # fmt: skip
 _DESTRUCTIVE = frozenset({"resign", "deconstruct", "notes_write", "launch"})
@@ -607,7 +602,6 @@ _IDEMPOTENT = frozenset(
 def annotations_for(name: str) -> dict[str, bool]:
     a: dict[str, bool] = {}
     if name in _READ_ONLY:
-        "campaign_overview", "sector_info", "tech_tree",
         a["readOnlyHint"] = True
     else:
         if name not in _DESTRUCTIVE:

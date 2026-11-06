@@ -1,5 +1,6 @@
 package mdb.worker.observe;
 
+import arc.*;
 import arc.struct.*;
 import arc.util.serialization.*;
 import mdb.worker.*;
@@ -104,17 +105,16 @@ final class Digest{
             o.add("me", me);
         }
 
-        // objectives (map-maker text is untrusted)
-        Jval objs = Jval.newArray();
-        int k = 0;
-        for(MapObjective obj : state.rules.objectives.all){
-            if(!obj.qualified() || obj.hidden) continue;
-            if(k++ >= 5) break;
-            String text = obj.text();
-            objs.add(Jx.obj("type", obj.getClass().getSimpleName().replace("Objective", ""),
-                "untrusted_text", text == null ? null : cap(text, 300)));
-        }
+        // objectives (map-maker text is untrusted): what is active now, with progress text and marker positions
+        Jval objs = objectives();
         if(objs.asArray().size > 0) o.add("objectives", objs);
+
+        // facts for a stuck agent (empty when nothing is wrong) and cumulative items delivered into the core by blocks
+        Jval issues = Issues.compute(team, slot);
+        if(issues.asObject().size > 0) o.add("issues", issues);
+        Jval delivered = Jval.newObject();
+        for(var e : state.stats.coreItemCount) if(e.value > 0) delivered.put(e.key.name, e.value);
+        if(delivered.asObject().size > 0) o.add("delivered", delivered);
 
         // team messages since a tick
         long since = p.integer("messages_since", Long.MAX_VALUE);
@@ -128,6 +128,41 @@ final class Digest{
             if(msgs.asArray().size > 0) o.add("messages", msgs);
         }
         return o;
+    }
+
+    static final int MAX_OBJECTIVES = 4, MAX_MARKERS = 3;
+
+    /** Active (qualified, visible) map objectives of the current world: type, text with progress, details, markers with tile positions. */
+    static Jval objectives(){
+        Jval objs = Jval.newArray();
+        int k = 0;
+        for(MapObjective obj : state.rules.objectives.all){
+            if(!obj.qualified() || obj.hidden) continue;
+            if(k++ >= MAX_OBJECTIVES) break;
+            Jval jo = Jx.obj("type", obj.getClass().getSimpleName().replace("Objective", ""));
+            String text = clean(obj.text()), details = clean(obj.details());
+            String both = text == null ? details : details == null ? text : text + "\n" + details;
+            if(both != null) jo.put("untrusted_text", cap(both, 450));
+            Jval marks = Jval.newArray();
+            for(ObjectiveMarker m : obj.markers){
+                if(!(m instanceof PosMarker pm) || marks.asArray().size >= MAX_MARKERS) continue;
+                String mt = m instanceof ShapeTextMarker st ? st.text : m instanceof TextMarker tm ? tm.text : null;
+                if(mt != null && mt.startsWith("@") && Core.bundle != null) mt = Core.bundle.get(mt.substring(1), mt);
+                mt = clean(mt);
+                marks.add(Jx.obj("kind", m.getClass().getSimpleName().replace("Marker", "").toLowerCase(), "x", Math.round(pm.pos.x / tilesize), "y", Math.round(pm.pos.y / tilesize),
+                    "untrusted_text", mt == null ? null : cap(mt, 120)));
+            }
+            if(marks.asArray().size > 0) jo.add("markers", marks);
+            objs.add(jo);
+        }
+        return objs;
+    }
+
+    /** Strips Mindustry colour tags ([accent], [], [#ff0000]) and icon glyphs from map text; null when nothing is left. */
+    static String clean(String s){
+        if(s == null) return null;
+        s = s.replaceAll("\\[[#a-zA-Z0-9]{0,12}\\]", "").replaceAll("[\\uE000-\\uF8FF]", "").replaceAll("[ \\t]*\\n[ \\t]*", "\n").trim();
+        return s.isEmpty() ? null : s;
     }
 
     static String cap(String s, int n){

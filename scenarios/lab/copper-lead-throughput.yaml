@@ -10,6 +10,7 @@ rules:
   winWave: 0
   loadout: {copper: 300}
   fog: false
+  onlyDepositCore: true  # labs measure automated logistics: hand-carried deposits into anything but the core are disabled
   bannedBlocks: [unloader]  # deliveries are counted where items enter the core; an unloader loop would inflate them
 slots:
   - {team: sharded, role: commander, tools: default}

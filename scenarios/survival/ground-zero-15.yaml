@@ -24,7 +24,6 @@ scoring:
   metric: waves_survived
   target: 15
 knowledge_tools: true
-show_objectives: false  # the map's tutorial objectives are irrelevant here
 briefing: |
   Survive 15 waves on Ground Zero. Enemies (daggers, flares, later maces) spawn at the top of the map and
   walk or fly to your core. You lose if your core is destroyed. You win when wave 15 is reached and no enemies

@@ -16,7 +16,9 @@ public final class QueryMethods{
         });
         rpc.register("map_info", p -> {
             engine.requireGame();
-            return MapInfo.info(engine);
+            int cols = (int)p.integer("cols", 40);
+            if(cols < 8 || cols > 128) throw RpcException.invalidParams("'cols' must be 8..128");
+            return MapInfo.info(engine, cols, p.bool("overview", true));
         });
         rpc.register("observe_region", p -> {
             engine.requireGame();

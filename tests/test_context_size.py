@@ -38,7 +38,8 @@ CASES = [
     ("find_ores", {}, 450),
     ("wave_info", {"n": 3}, 250),
     ("list_units", {}, 200),
-    ("get_map_info", {}, 250),
+    ("get_map_info", {}, 800),  # includes the ~40-column ASCII overview and the enemy route
+    ("get_map_info", {"overview": False}, 330),
     ("api_manual", {"topic": "timing"}, 900),
     ("mlog_reference", {}, 700),
 ]

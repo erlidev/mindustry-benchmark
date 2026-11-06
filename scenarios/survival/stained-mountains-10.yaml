@@ -22,7 +22,6 @@ scoring:
   metric: waves_survived
   target: 10
 knowledge_tools: true
-show_objectives: false
 briefing: |
   Survive 10 waves on Stained Mountains, a harder map. Daggers, crawlers and flying flares come from the far north; later
   waves bring many more of them and some legged units. You lose if your core is destroyed; you win when wave 10 is

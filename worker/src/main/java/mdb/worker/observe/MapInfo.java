@@ -16,7 +16,7 @@ import static mindustry.Vars.*;
 final class MapInfo{
     private MapInfo(){}
 
-    static Jval info(Engine engine){
+    static Jval info(Engine engine, int cols, boolean overview){
         Jval o = Jx.obj("width", world.width(), "height", world.height(), "mode", engine.modeName);
         if(state.map != null){
             if(state.map.file != null) o.put("id", state.map.file.nameWithoutExtension());
@@ -29,6 +29,8 @@ final class MapInfo{
             o.add("untrusted_text", ut);
         }
         o.add("spawns", Waves.spawns());
+        Jval approach = Terrain.approach();
+        for(var e : approach.asObject()) o.add(e.key, e.value);
         Jval cores = Jval.newArray();
         Seq<TeamData> teams = new Seq<>(state.teams.getActive());
         teams.sort((a, b) -> Integer.compare(a.team.id, b.team.id));
@@ -46,6 +48,8 @@ final class MapInfo{
         o.put("waves", state.rules.waves);
         if(state.rules.winWave > 0) o.put("win_wave", state.rules.winWave);
         if(state.rules.attackMode) o.put("attack_mode", true);
+        if(state.rules.lighting) o.put("lighting", true); // darkened map (ambient light); tiles are still all visible: fog is off
+        if(overview) o.add("overview", Terrain.overview(cols, approach));
         return o;
     }
 

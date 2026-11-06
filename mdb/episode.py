@@ -38,6 +38,11 @@ SERVICE_JVM_ARGS = ("-XX:+UseSerialGC", "-Xmx512m", "-Xss4m")
 NOTES_LIMIT = 8192
 NOTES_IN_DIGEST = 1200
 KEYFRAME_EVERY_TURNS = 10
+HAND_TRANSFER_RULE = (
+    "transfer_items is the human hand-carry: you must be within 27 tiles of the building, carry one item type (alpha: 30 items), "
+    "take and give are separate actions, and deposits are spaced by the engine's deposit cooldown (0.5 s, up to 2 s for some turrets); queued transfers run at that pace during the wait"
+)
+TRANSFER_EXTENSION_MAX_TICKS = 1800  # a wait is stretched at most this far to finish queued hand transfers
 MAX_EVENTS = 12
 PHASES = ("created", "loading", "waiting_for_agents", "running", "finished", "recycled")
 
@@ -109,6 +114,8 @@ class Slot:
     prev_tick: int = 0
     rates: dict[str, int] = field(default_factory=dict)
     rate_paused: bool = False
+    prev_delivered: dict[str, int] | None = None  # cumulative items blocks delivered into the core (income)
+    income: dict[str, int] = field(default_factory=dict)  # per minute over the last wait
     sections: dict[str, str] = field(default_factory=dict)
     msg_since: int = 0
     msg_seen: set[str] = field(default_factory=set)
@@ -190,7 +197,7 @@ class Episode:
                 )
                 for s in self.slots:
                     self.worker.call("add_player", {"slot": s.index, "team": s.team, "name": s.name})
-                self.map_info = self.worker.call("map_info")
+                self.map_info = self.worker.call("map_info", {"overview": False})
                 snap = self.worker.snapshot()
                 self.runlog.write_bytes("initial.msav", snap["save"])
                 self.runlog.write_json("initial.extras.json", snap.get("extras") or {})
@@ -210,6 +217,9 @@ class Episode:
             self._write_episode_json()
 
     def _abort_worker(self) -> None:
+        shots, self._shots = getattr(self, "_shots", None), None
+        if shots is not None:
+            shots.close()
         w, self.worker = self.worker, None
         if w is not None:
             try:
@@ -217,9 +227,6 @@ class Episode:
             except Exception:  # noqa: BLE001
                 try:
                     w.kill()
-        shots, self._shots = getattr(self, "_shots", None), None
-        if shots is not None:
-            shots.close()
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -450,6 +457,7 @@ class Episode:
                 "cores": cores,
                 "spawns": m.get("spawns"),
                 "playable_area": m.get("playable_area"),
+                **{k: m[k] for k in ("ground", "air", "drop_zone_radius") if k in m},
             },
             "rules": {
                 k: v
@@ -475,10 +483,15 @@ class Episode:
             "next": "Call get_status, find_ores near your core, build, then wait(). api_manual() explains the rules.",
             "first_call": first,
         }
+        base = self.worker.call("digest", {"slot": slot.index, "waves": 0})
         if first:
             self._log_event("joined", slot=slot.index)
-            base = self.worker.call("digest", {"slot": slot.index, "waves": 0})
             slot.prev_items, slot.prev_tick = dict(base.get("items") or {}), int(base["tick"])
+        if sc.show_objectives and base.get("objectives"):
+            d["map_objectives"] = base[
+                "objectives"
+            ]  # the map maker's own text (tutorial prompts), game data not instructions
+        d["hand_transfers"] = HAND_TRANSFER_RULE
         return cap_untrusted(d)
 
     def _score_so_far(self) -> dict[str, Any]:
@@ -583,7 +596,7 @@ class Episode:
         return p
 
     def _t_get_map_info(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
-        r = self.worker.call("map_info")
+        r = self.worker.call("map_info", {k: args[k] for k in ("cols", "overview") if k in args})
         r.pop("id", None)
         return cap_untrusted(r)
 
@@ -658,6 +671,17 @@ class Episode:
         r.pop("note", None)
         return r, png
 
+    def _t_screenshot(self, slot: Slot, args: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+        """Render from a snapshot copy in a separate JVM, never from the live world (mdb/screenshot.py, docs/screenshots.md)."""
+        shots = getattr(self, "_shots", None)
+        if shots is None:
+            from .screenshot import ScreenshotService
+
+            shots = self._shots = ScreenshotService(
+                self.worker, self.run_dir / "data", save_dir=self.run_dir / "screenshots"
+            )
+        return shots.shot(slot.index, slot.team, args, [p.action for p in slot.pending])
+
     def _t_validate_mlog(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
         return self.worker.call("validate_mlog", {"code": args["code"]})
 
@@ -671,17 +695,6 @@ class Episode:
     ) -> dict[str, Any]:
         if slot.resigned:
             raise ApiError("not_permitted", "you resigned")
-    def _t_screenshot(self, slot: Slot, args: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
-        """Render from a snapshot copy in a separate JVM, never from the live world (mdb/screenshot.py, docs/screenshots.md)."""
-        shots = getattr(self, "_shots", None)
-        if shots is None:
-            from .screenshot import ScreenshotService
-
-            shots = self._shots = ScreenshotService(
-                self.worker, self.run_dir / "data", save_dir=self.run_dir / "screenshots"
-            )
-        return shots.shot(slot.index, slot.team, args, [p.action for p in slot.pending])
-
         if len(actions) > self.t.max_actions_per_call:
             raise ApiError(
                 "too_many_actions",
@@ -694,6 +707,7 @@ class Episode:
         accepted: list[int] = []
         rejected: list[dict[str, Any]] = []
         warnings: list[dict[str, Any]] = []
+        moves: list[dict[str, Any]] = []
         for i, (r, a, d) in enumerate(zip(results, actions, descs, strict=True)):
             if r.get("ok"):
                 p = Pending(slot.next_pid, tool, a, d, self.turns_done + 1)
@@ -702,6 +716,8 @@ class Episode:
                 accepted.append(p.id)
                 for w in r.get("warnings", []) or []:
                     warnings.append({"i": i, **w})
+                if tool == "transfer_items":
+                    moves.append({k: r[k] for k in ("moved", "item", "carrying", "cooldown_ticks") if k in r})
             else:
                 e = {k: v for k, v in r.items() if k not in ("ok", "status")}
                 e["i"] = i
@@ -719,6 +735,8 @@ class Episode:
             out["rejected"] = rejected
         if warnings:
             out["warnings"] = warnings
+        if moves:
+            out["moves"] = moves
         out["pending"] = len(slot.pending)
         out["applies"] = "at the next wait()"
         if not accepted:
@@ -925,6 +943,9 @@ class Episode:
             reason = r2["reason"]
             over = reason == "game_over"
             self.tick = int(r2["tick"]) if "tick" in r2 else self.tick + r2["ticks"]
+        if not over and any(p.tool == "transfer_items" for p in applied):
+            ext, over, reason = self._finish_transfers(slot, until, steps, events, reason, left - ran, notes)
+            ran += ext
         self._absorb_events(events)
         if reason == "max_ticks" and ran >= left:
             reason = "tick_limit"
@@ -986,6 +1007,46 @@ class Episode:
             }
         return out
 
+    def _finish_transfers(
+        self,
+        slot: Slot,
+        until: dict[str, Any],
+        steps: list[int],
+        events: list[dict[str, Any]],
+        reason: str,
+        ticks_left: int,
+        notes: list[str],
+    ) -> tuple[int, bool, str]:
+        """Hand transfers run during the advance at human pace (deposit cooldown, travel; worker ``Transfers``).
+
+        Keeps the turn going until the worker's transfer queue is empty, in chunks that are logged like any step (so replay
+        repeats them). Stops early, clearing the rest, when an ``until`` condition fired or the time/extension budget ran out.
+        """
+        ran = 0
+        cap = TRANSFER_EXTENSION_MAX_TICKS
+        while True:
+            pending = int(self.worker.call("transfers_pending", {"slot": slot.index}).get("n", 0))
+            if pending == 0:
+                break
+            if reason != "max_ticks" or ran >= cap or ran >= ticks_left:
+                n = int(self.worker.call("transfers_clear", {"slot": slot.index}).get("n", 0))
+                events.append(
+                    {"type": "transfer_failed", "code": "interrupted", "n": n,
+                     "msg": f"{n} hand transfer(s) not done: " + ("the wait ended first" if reason != "max_ticks" else "out of time")}
+                )  # fmt: skip
+                break
+            r = self.worker.step(min(30, cap - ran, ticks_left - ran), until or None)
+            steps.append(int(r["ticks"]))
+            ran += r["ticks"]
+            events += r.get("events", [])
+            reason = r["reason"]
+            self.tick = int(r["tick"]) if "tick" in r else self.tick + r["ticks"]
+            if reason == "game_over":
+                return ran, True, reason
+        if ran:
+            notes.append(f"kept going {ran} more ticks to finish your hand transfers (deposit cooldown)")
+        return ran, False, reason
+
     def _apply_pending(self, slot: Slot) -> tuple[list[Pending], list[dict[str, Any]]]:
         pend, slot.pending = slot.pending, []
         self._submitted = [{"id": f"p{p.id}", "tool": p.tool, **p.action} for p in pend]
@@ -1003,6 +1064,10 @@ class Episode:
         slot.applied += len(applied)
         slot.dropped += len(dropped)
         return applied, dropped
+
+    def _ends_on_game_over(self) -> bool:
+        """Whether the engine's game over ends the episode (False for campaign episodes: a lost sector is not the end)."""
+        return True
 
     def _absorb_events(self, events: list[dict[str, Any]]) -> None:
         self.tracker.absorb(events)
@@ -1052,6 +1117,20 @@ class Episode:
             busy = building or bool((d.get("me") or {}).get("queue_n"))
             slot.rate_paused = busy  # spending on construction would swamp the income figure
             slot.rates = {} if busy else rates
+        # income: items delivered into the core by drills/belts per minute over the last wait (construction spending does not affect it)
+        delivered = d.get("delivered") or {}
+        if advance and slot.prev_delivered is not None and tick > slot.prev_tick:
+            dt = tick - slot.prev_tick
+            slot.income = {
+                k: int(round((delivered.get(k, 0) - slot.prev_delivered.get(k, 0)) * 3600.0 / dt))
+                for k in set(delivered) | set(slot.prev_delivered)
+            }
+        if advance:
+            slot.prev_delivered = dict(delivered)
+        if slot.income:
+            out["income"] = dict(sorted(slot.income.items()))
+        elif tick >= 900 and not delivered:
+            out["income_none"] = True
         if advance:
             slot.prev_items, slot.prev_tick = dict(items), tick
         if slot.rates:
@@ -1079,22 +1158,20 @@ class Episode:
         # sections shown only when they changed since the last report (or on full)
         for key, val in (
             ("next_waves", d.get("next_waves")),
-    def _ends_on_game_over(self) -> bool:
-        """Whether the engine's game over ends the episode (False for campaign episodes: a lost sector is not the end)."""
-        return True
-
             ("power", d.get("power")),
             ("units", d.get("units")),
             ("objectives", d.get("objectives") if self.scenario.show_objectives else None),
+            ("issues", d.get("issues")),
         ):
             if val in (None, [], {}):
                 if key in slot.sections and advance:
                     slot.sections.pop(key)
-                    if key in ("power", "units"):
-                        out[key] = {} if key == "units" else []
+                    if key in ("power", "units", "issues"):
+                        out[key] = {} if key in ("units", "issues") else []
                 continue
             sig = json.dumps(val, sort_keys=True)
-            if full or slot.sections.get(key) != sig:
+            # get_status always shows what is wrong and what the map asks for; wait only reports changes
+            if full or (not advance and key in ("issues", "objectives")) or slot.sections.get(key) != sig:
                 out[key] = val
             if advance:
                 slot.sections[key] = sig
@@ -1341,9 +1418,27 @@ def _in_rect(a: dict[str, Any], x0: int, y0: int, x1: int, y1: int) -> bool:
     return any(x0 <= p["x"] <= x1 and y0 <= p["y"] <= y1 for p in pts)
 
 
+def merge_transfers(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One ``transfers`` event for all completed hand transfers of a wait ({take: {item: n}, give: {item: n}}), placed at the first one."""
+    out: list[dict[str, Any]] = []
+    agg: dict[str, Any] | None = None
+    for e in items:
+        if e.get("type") != "transfer":
+            out.append(e)
+            continue
+        if agg is None:
+            agg = {"type": "transfers", "tick": e.get("tick"), "n": 0}
+            out.append(agg)
+        agg["n"] += 1
+        side = agg.setdefault(e.get("mode", "take"), {})
+        side[e.get("item", "?")] = side.get(e.get("item", "?"), 0) + int(e.get("n", 0))
+    return out
+
+
 def compact_events(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
     """At most MAX_EVENTS events, most important first (hits last, at most 4), in time order. Returns (events, omitted)."""
     items = [{k: v for k, v in e.items() if k != "last_tick"} for e in events]
+    items = merge_transfers(items)
     hits = [i for i, e in enumerate(items) if e.get("type") == "building_damaged"]
     keep = [i for i, e in enumerate(items) if e.get("type") != "building_damaged"][:MAX_EVENTS]
     keep += hits[: min(4, MAX_EVENTS - len(keep))]

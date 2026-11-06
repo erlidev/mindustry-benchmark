@@ -400,11 +400,67 @@ def test_move_unit_and_transfer_items(gz):
     gz.step(600)
     took = apply(gz, {"type": "transfer_items", "x": 129, "y": 55, "item": "copper", "amount": 10})
     assert took[0]["ok"] and took[0]["moved"] == 10
+    gz.step(2)  # applying only queues the transfer; it runs during the advance
     assert gz.call("digest", {"slot": 0})["me"]["carry"] == {"item": "copper", "n": 10}
     gave = apply(gz, {"type": "transfer_items", "x": 129, "y": 55, "mode": "give"})
     assert gave[0]["ok"]
     gz.step(5)
     assert "carry" not in gz.call("digest", {"slot": 0})["me"]
+
+
+def _duos(w):
+    """Two duos beside the core, built instantly (infinite resources would hide the cost, so place them with the builder)."""
+    res = apply(
+        w,
+        {"type": "build", "block": "duo", "x": 126, "y": 58, "rotation": 1},
+        {"type": "build", "block": "duo", "x": 132, "y": 58, "rotation": 1},
+    )
+    assert all(r["ok"] for r in res)
+    w.step(400)
+
+
+def test_hand_transfers_run_at_deposit_cooldown(gz):
+    """Human parity: take+give can be queued together, deposits are the destination's deposit cooldown apart (turrets 2 s, others 0.5 s), one stack of one item."""
+    _duos(gz)
+    take = {"type": "transfer_items", "x": 129, "y": 55, "item": "copper", "amount": 12}
+    give1 = {"type": "transfer_items", "x": 126, "y": 58, "mode": "give"}
+    r = validate(gz, take, give1)
+    assert (
+        r[0]["ok"] and r[1]["ok"] and r[1]["moved"] == 12 and r[1]["cooldown_ticks"] == 120
+    )  # turrets: depositCooldown 2 s
+    # a second give in the same batch has nothing left to carry
+    assert validate(gz, take, give1, give1)[2]["code"] == "invalid_transfer"
+    # a different item cannot be added to the stack
+    other = {"type": "transfer_items", "x": 129, "y": 55, "item": "lead", "amount": 5}
+    assert validate(gz, take, other)[1]["code"] == "unit_full"
+    # two take+give rounds: the deposits land at least the cooldown apart
+    give2 = {"type": "transfer_items", "x": 132, "y": 58, "mode": "give"}
+    apply(gz, take, give1, take, give2)
+    assert gz.call("transfers_pending", {"slot": 0})["n"] == 4
+    gave_at = []
+    for _ in range(400):
+        r = gz.step(1, None)
+        gave_at += [e["tick"] for e in r["events"] if e.get("type") == "transfer" and e.get("mode") == "give"]
+        if gz.call("transfers_pending", {"slot": 0})["n"] == 0:
+            break
+    assert len(gave_at) == 2 and gave_at[1] - gave_at[0] >= 120
+    assert "carry" not in gz.call("digest", {"slot": 0})["me"]
+
+
+def test_hand_transfer_waits_for_the_unit_to_arrive(gz):
+    apply(gz, {"type": "move_unit", "x": 100, "y": 70})
+    gz.step(600)
+    # the core is out of range now; a queued move makes the later transfer valid, and it runs once the unit arrives
+    take = {"type": "transfer_items", "x": 129, "y": 55, "item": "copper", "amount": 5}
+    assert validate(gz, take)[0]["code"] == "out_of_range"
+    mv = {"type": "move_unit", "x": 125, "y": 56}
+    assert validate(gz, mv, take)[1]["ok"]
+    apply(gz, mv, take)
+    for _ in range(200):
+        gz.step(1, None)
+        if gz.call("transfers_pending", {"slot": 0})["n"] == 0:
+            break
+    assert gz.call("digest", {"slot": 0})["me"]["carry"] == {"item": "copper", "n": 5}
 
 
 def test_chat_ping_and_plans(gz):

@@ -289,7 +289,7 @@ Result: `{tick, ok, failed, results: [...]}`; each result is `{i, ok: true, stat
 | `configure` | `x, y, value` | | `not_configurable`, `invalid_config` (`accepts`), `invalid_link`, `unknown_item/liquid/unit/command`, `no_building`, `not_yours` |
 | `command_units` | `units: [ids]`, `command?`, `target?`, `queue?` | `n, skipped?` | `no_commandable_units`, `invalid_command`, `unknown_command`, `invalid_target` |
 | `set_stance` | `units, stance, enable?=true` | `n, skipped?` | `no_commandable_units`, `invalid_stance`, `unknown_stance` |
-| `transfer_items` | `x, y`, `mode?="take"` (building to unit) or `"give"` (unit to building), `item, amount` (take) | `moved, item` | `out_of_range` (220 world units = 27.5 tiles), `unit_full`, `invalid_transfer` |
+| `transfer_items` | `x, y`, `mode?="take"` (building to unit) or `"give"` (unit to building), `item, amount` (take) | `moved, item, carrying` (take), `moved, cooldown_ticks` (give) | `out_of_range` (220 world units = 27.5 tiles from where the unit will be), `unit_full`, `invalid_transfer` |
 | `team_chat` | `text` | | `text_too_long` (> 150 chars) |
 | `ping` | `x, y, text?` | | `text_too_long` |
 | `clear_team_plans` | none (all) or `x, y, x2?, y2?` | `n` | |
@@ -316,7 +316,13 @@ Notes by action:
 - **`command_units`**: `command` is one of `move, repair, rebuild, assist, mine, enterPayload, loadUnits, loadBlocks, unloadPayload, loopPayload`; `target` is
   `{x,y}`, `{unit: id}` or `{build: {x,y}}`. Only units of the slot's team with a `CommandAI` controller respond (units on AI teams and the player's own unit
   are skipped and listed in `skipped`). `set_stance`: `stop, holdfire, pursuetarget, patrol, ram, boost, holdposition, mineauto` or an item name.
-- **`transfer_items`** `take` calls `requestItem`, `give` calls `transferInventory` (deposits the unit's stack). The stock deposit rate limit uses wall-clock time and is reset per call.
+- **`transfer_items`** `take` calls `requestItem`, `give` calls `transferInventory` (deposits the unit's stack). Human parity (AGENTS.md): validation simulates the stack
+  (item, amount, capacity) and the unit position (an earlier `move_unit` counts) across the batch, so take, move and give can be queued in one turn. `apply_actions` only
+  queues the transfer on the slot (`actions/Transfers.java`); `PlayerManager.beforeTick` runs at most one per tick: it waits until the unit is within `itemTransferRange` (drops it
+  with a `transfer_failed` event after 600 ticks), and a give waits until the destination's deposit cooldown has passed since the slot's last deposit
+  (`Block.depositCooldown` when >= 0, else `rules.itemDepositCooldown`, as `InputHandler.canDepositItem`, `InputHandler.java:2307-2324`; the stock wall-clock rate limiter is replaced). `rules.onlyDepositCore` is honoured
+  (`allowDeposit`). Events: `transfer {mode, item, n, x, y}`, `transfer_failed {mode, x, y, code, msg}`. `transfers_pending {slot}` -> `{n}` and `transfers_clear {slot}` -> `{n}`: the service keeps a wait going
+  until the queue is empty (steps are logged, so replay repeats them) or clears it when an `until` fired.
 - **`team_chat`** is logged (`digest.messages`, `team_message` condition) and fires `PlayerChatEvent`; it does not go through `NetClient.sendChatMessage` (which
   needs 500 ms of wall-clock connection age).
 - **Processors** (spec "Validation pipeline"): `LAssembler.read` equivalent with line numbers (>16 tokens, unterminated string, duplicate/undefined label), reject
@@ -337,10 +343,16 @@ All take optional `team` (`"enemy"` = wave team, or a team name) or `slot` (use 
 
 - `digest {slot?, waves?=3, messages_since?}` -> `{tick, wave, enemies, game_over?, winner?, won?, wave_in?, waiting_for_enemies?, win_wave?, next_waves: [{wave, units: {type: n}}],
   cores: [{x, y, block, hp, health}], items: {item: n}, item_cap, power?: [{x, y, n, prod, need, stored, cap, bal}] (per second), units: {type: n}, unit_cap,
-  me?: {x, y, hp, id, carry?, moving_to?, queue_n, queue?: [{block, x, y, progress, stuck?}] (first 10) | dead}, objectives?: [{type, untrusted_text}],
+  me?: {x, y, hp, id, carry?, moving_to?, queue_n, queue?: [{block, x, y, progress, stuck?}] (first 10) | dead},
+  objectives?: [{type, untrusted_text (text + details, colour tags and icon glyphs stripped, <= 450 chars), markers?: [{kind, x, y, untrusted_text?}] (<= 3)}] (<= 4 active objectives),
+  issues?: {drills_blocked?: {n, at: [[x,y]]}, turrets_no_ammo?, no_power?, build_stalled?: {n, core_short_of?: [item]}} (empty object omitted; `at` lists <= 4), delivered?: {item: n} (cumulative, `state.stats.coreItemCount`),
   messages?: [{tick, from, slot, kind?, x?, y?, untrusted_text}]}`. Item rates per minute are the API's job (difference successive digests).
   Typically ~1.5 KB of JSON.
-- `map_info {}` -> `{width, height, mode, id, untrusted_text: {name, description?, author?}, spawns: [{x,y}], cores: [{team,x,y,block}], playable_area?: {x,y,w,h}, default_team, wave_team, waves, win_wave?, attack_mode?}`.
+- `map_info {cols?=40, overview?=true}` -> `{width, height, mode, id, untrusted_text: {name, description?, author?}, spawns: [{x,y}], drop_zone_radius?, ground?: [{from: [x,y], tiles, eta_s: {unit: s}, path: [[x,y]] (<= 9 waypoints) | blocked}],
+  air?: [{from, tiles, eta_s}], cores: [{team,x,y,block}], playable_area?: {x,y,w,h}, default_team, wave_team, waves, win_wave?, attack_mode?, lighting?, overview?: {rows, cell, x0, y0, w, h, legend}}`.
+  `ground` is a pure read (`observe/Terrain.java`): Dijkstra from the cores with `Pathfinder.costGround` over `pathfinder.get(x,y)` (what the flow field computes, but complete at any tick), then the greedy 8-neighbour descent
+  `getTargetTile` takes, simplified to waypoints; `eta_s` = length x 8 / (`UnitType.speed` x 60) for the ground unit types in the wave list. `air.from` follows `WaveSpawner.eachFlyerSpawn` (`airUseSpawns`, else the map edge in the spawn's direction).
+  The ASCII overview is cropped to the playable area (or the map) widened to spawns, cores and the route; one char per `cell` x `cell` tiles.
   `playable_area` (from `limitMapArea`) matters: tiles near/outside it are `darkness` placement errors.
 - `observe_region {x, y, w, h, layers?}` (`w,h` <= 64) -> `{x, y, w, h, floor?, ore?, block?, team?, enc?, note}`. Each layer is `{legend: {char: name}, rows: [string]}`; rows run from
   the top (highest y) down, columns from x. `.` is the empty/default entry (for `floor`, the region's most common floor). `block`: every tile of a building's footprint

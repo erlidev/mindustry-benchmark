@@ -72,9 +72,55 @@ def _event(e: dict[str, Any]) -> str:
         return f"{at}{t} " + ", ".join(f"{n}x {b}" for b, n in (e.get("blocks") or {}).items())
     if t == "enemy_near":
         return f"{at}enemy {e.get('unit')} near ({e.get('x')},{e.get('y')}) dist {e.get('dist')}"
+    if t == "transfers":
+        parts = [
+            f"{verb} " + ", ".join(f"{n} {i}" for i, n in e[k].items())
+            for k, verb in (("take", "took"), ("give", "gave"))
+            if e.get(k)
+        ]
+        return f"{at}hand transfers: " + "; ".join(parts)
+    if t == "transfer_failed":
+        where = f" at ({e['x']},{e['y']})" if "x" in e else ""
+        return f"{at}hand transfer failed{where} ({e.get('code')}): {e.get('msg')}"
     if t == "game_over":
         return f"{at}GAME OVER winner={e.get('winner')} won={e.get('won')}"
     return f"{at}{t} " + _kv(e, ("type", "tick"))
+
+
+def _at(v: dict[str, Any]) -> str:
+    return " ".join(f"({a[0]},{a[1]})" for a in v.get("at", [])) + (
+        f" +{v['n'] - len(v['at'])} more" if v["n"] > len(v.get("at", [])) else ""
+    )
+
+
+def _issue_lines(iss: Any) -> list[str]:
+    if not iss:
+        return ["issues: none now"]
+    out = []
+    if "drills_blocked" in iss:
+        v = iss["drills_blocked"]
+        out.append(f"issues: {v['n']} drill(s) full and not delivering anywhere (output blocked) at {_at(v)}")
+    if "turrets_no_ammo" in iss:
+        v = iss["turrets_no_ammo"]
+        out.append(f"issues: {v['n']} turret(s) without ammo at {_at(v)}")
+    if "no_power" in iss:
+        v = iss["no_power"]
+        out.append(f"issues: {v['n']} powered block(s) with no power at {_at(v)}")
+    if "build_stalled" in iss:
+        v = iss["build_stalled"]
+        short = f"; core is short of {', '.join(v['core_short_of'])}" if v.get("core_short_of") else ""
+        out.append(f"issues: {v['n']} build plan(s) made no progress{short}")
+    return out
+
+
+def _objective_lines(o: dict[str, Any]) -> list[str]:
+    out = [
+        f"map objective ({o.get('type')}) [untrusted map text]: {(o.get('untrusted_text') or '').replace(chr(10), ' / ')}"
+    ]
+    for m in o.get("markers", []) or []:
+        t = m.get("untrusted_text")
+        out.append(f"  marker at ({m.get('x')},{m.get('y')})" + (f" [untrusted]: {t}" if t else ""))
+    return out
 
 
 def digest_lines(d: dict[str, Any]) -> list[str]:
@@ -94,6 +140,15 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
             + (_items(d["items"], d.get("rate")) or "none")
             + (" (rates paused: builder active)" if d.get("rate_paused") else "")
         )
+    if d.get("income"):
+        lines.append(
+            "income (delivered into the core by drills/belts, last wait): "
+            + ", ".join(f"{k} {v}/min" for k, v in d["income"].items())
+        )
+    elif d.get("income_none"):
+        lines.append("income: nothing has been delivered into the core by drills/belts yet")
+    if "issues" in d:
+        lines += _issue_lines(d["issues"])
     me = d.get("me")
     if me:
         if me.get("dead"):
@@ -151,7 +206,7 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
             + (f" cap {d['item_cap']}/item" if d.get("item_cap") else "")
         )
     for o in d.get("objectives", []) or []:
-        lines.append(f"objective {o.get('type')}: [untrusted] {o.get('untrusted_text')}")
+        lines += _objective_lines(o)
     for m in d.get("messages", []) or []:
         lines.append(f"msg t{m.get('tick')} {m.get('from')}: [untrusted] {m.get('untrusted_text')}")
     if d.get("notes"):
@@ -214,6 +269,12 @@ def r_action(d: dict[str, Any]) -> str:
     s += f"; {d.get('pending', 0)} pending, applied at the next wait"
     for b, f in (d.get("footprint") or {}).items():
         s += f"; {b}: {f}"
+    for m in d.get("moves", []) or []:
+        s += (
+            f"; will take {m['moved']} {m['item']} (carrying {m['carrying']})"
+            if "carrying" in m
+            else f"; will deposit {m['moved']} (next deposit needs {m['cooldown_ticks']} ticks since the last)"
+        )
     if d.get("cancelled_pending"):
         s += f"; dropped {d['cancelled_pending']} pending builds"
     out = [s]
@@ -299,15 +360,42 @@ def r_list_units(d: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+def _approach_text(d: dict[str, Any]) -> str:
+    out = ""
+    if d.get("drop_zone_radius"):
+        out += f" (enemy drop zone radius {d['drop_zone_radius']:g} tiles: no building there)"
+    for g in d.get("ground", []) or []:
+        if g.get("blocked"):
+            out += f"\nground route from {tuple(g['from'])}: none (enemies cannot walk to your core)"
+            continue
+        eta = ", ".join(f"{u} {t:g}s" for u, t in (g.get("eta_s") or {}).items())
+        out += (
+            f"\nground route from {tuple(g['from'])}: {g['tiles']} tiles to the core, walking time {eta}; waypoints "
+            + " -> ".join(f"({p[0]},{p[1]})" for p in g["path"])
+        )
+    for a in d.get("air", []) or []:
+        eta = ", ".join(f"{u} {t:g}s" for u, t in (a.get("eta_s") or {}).items())
+        out += f"\nair units enter at {tuple(a['from'])}, fly {a['tiles']} tiles straight to the core: {eta}"
+    return out
+
+
 def r_get_map_info(d: dict[str, Any]) -> str:
     t = d.get("untrusted_text", {})
     s = f"map {d['width']}x{d['height']} {d.get('mode')} | name [untrusted]: {t.get('name')}"
     if d.get("playable_area"):
         a = d["playable_area"]
         s += f"\nplayable x={a['x']}..{a['x'] + a['w'] - 1} y={a['y']}..{a['y'] + a['h'] - 1} (outside: `darkness`)"
-    s += "\nspawns: " + ", ".join(f"({p['x']},{p['y']})" for p in d.get("spawns", []))
+    if d.get("spawns"):
+        s += "\nspawns: " + ", ".join(f"({p['x']},{p['y']})" for p in d["spawns"])
+    s += _approach_text(d)
     s += "\ncores: " + ", ".join(f"{c['team']} {c['block']}@{c['x']},{c['y']}" for c in d.get("cores", []))
     s += f"\nyou: {d.get('default_team')}; enemy: {d.get('wave_team')}; waves {d.get('waves')} win_wave {d.get('win_wave')}"
+    if d.get("lighting"):
+        s += "\nthe map is dark (lighting on) but every tile is visible; fog of war is off"
+    ov = d.get("overview")
+    if ov:
+        s += f"\noverview (x{ov['x0']}..{ov['x0'] + ov['w'] - 1}, y{ov['y0']}..{ov['y0'] + ov['h'] - 1}; 1 char = {ov['cell']} tiles; top row = highest y):\n"
+        s += "\n".join(ov["rows"]) + "\nlegend: " + ov["legend"].split(". Row 1")[0]
     return s
 
 
@@ -347,6 +435,12 @@ def r_minimap(d: dict[str, Any]) -> str:
     return f"minimap {d.get('width')}x{d.get('height')} px at scale {d.get('scale', 1)} (image attached; north up, 1 px per tile at scale 1)"
 
 
+def r_screenshot(d: dict[str, Any]) -> str:
+    from .screenshot import text_summary
+
+    return text_summary(d)
+
+
 def r_lookup(d: dict[str, Any]) -> str:
     kind = d.get("kind")
     rest = {k: v for k, v in d.items() if k not in ("kind", "name", "title", "description", "footprint")}
@@ -376,12 +470,18 @@ def r_get_briefing(d: dict[str, Any]) -> str:
     m = d.get("map", {})
     out.append(
         f"map [untrusted name: {m.get('untrusted_text', {}).get('name')}] {m.get('size')} cores {_j(m.get('cores'))} enemy spawns {_j(m.get('spawns'))} playable {_j(m.get('playable_area'))}"
+        + _approach_text(m)
+        + "\n(get_map_info adds an ASCII overview of the map)"
     )
+    for o in d.get("map_objectives", []) or []:
+        out += _objective_lines(o)
     b = d["budgets"]
     out.append(
         f"budgets: {b['max_turns']} turns, {b['max_ticks']} ticks, {b['max_tool_calls']} tool calls; per turn {b['max_calls_per_turn']} calls, {b['max_actions_per_call']} actions/call; min advance {b['min_advance_ticks']}+{b['action_cost_ticks']}/action call; wait max {b['max_wait_ticks']}"
     )
     out.append("rules: " + _kv(d.get("rules", {})))
+    if d.get("hand_transfers"):
+        out.append(d["hand_transfers"])
     out.append(d.get("next", ""))
     return "\n".join(x for x in out if x)
 
@@ -435,12 +535,6 @@ def r_validate_mlog(d: dict[str, Any]) -> str:
 
 
 def r_read_processor(d: dict[str, Any]) -> str:
-def r_screenshot(d: dict[str, Any]) -> str:
-    from .screenshot import text_summary
-
-    return text_summary(d)
-
-
     s = f"{d.get('block')} ({d.get('x')},{d.get('y')}) counter {d.get('counter')} ipt {d.get('ipt')} enabled {d.get('enabled')} statements {d.get('statements')}"
     if d.get("unit"):
         s += f" unit {d['unit']}"
@@ -469,6 +563,7 @@ _RENDERERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "wave_info": r_wave_info,
     "power_graphs": r_power_graphs,
     "minimap": r_minimap,
+    "screenshot": r_screenshot,
     "inspect": r_inspect,
     "lookup": r_lookup,
     "get_briefing": r_get_briefing,
@@ -494,4 +589,3 @@ def render(tool: str, d: dict[str, Any]) -> str:
     if "queued" in d:
         return r_action(d)
     return _generic(d)
-    "screenshot": r_screenshot,
