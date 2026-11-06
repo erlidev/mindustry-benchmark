@@ -46,9 +46,17 @@ public class SpectatorNet{
         return p != null && p.con != null && !(p.con instanceof LoopbackConnection);
     }
 
+    /**
+     * The players of all live network connections. Taken from the connections, not from {@code Groups.player}: a world reload
+     * ({@code Engine.restore}) empties the entity groups and a client re-adds its player only after it loaded the new world and
+     * confirmed, and a spectator in that window must not count as "gone" (the mirror would exit under it).
+     */
     public static Seq<Player> spectators(){
         Seq<Player> out = new Seq<>();
-        for(Player p : Groups.player) if(isSpectator(p)) out.add(p);
+        for(NetConnection c : net.getConnections()){
+            Player p = c.player;
+            if(p != null && c.isConnected() && !c.hasDisconnected && isSpectator(p)) out.add(p);
+        }
         return out;
     }
 
@@ -123,6 +131,13 @@ public class SpectatorNet{
             ObjectMap<Class<?>, Cons2<NetConnection, Object>> listeners = (ObjectMap<Class<?>, Cons2<NetConnection, Object>>)f.get(net);
             Cons2<NetConnection, Object> original = listeners.get(ConnectPacket.class);
             if(original == null) throw new IllegalStateException("no ConnectPacket handler");
+            Cons2<NetConnection, Object> disc = listeners.get(Disconnect.class);
+            if(disc != null){
+                listeners.put(Disconnect.class, (con, packet) -> {
+                    Log.info("spectator @ disconnected (@)", con.player == null ? con.address : con.player.plainName(), ((Disconnect)packet).reason);
+                    disc.get(con, packet);
+                });
+            }
             listeners.put(ConnectPacket.class, (con, packet) -> {
                 int saved = EntityGroup.lastId;
                 EntityGroup.lastId = nextSpectatorId++;

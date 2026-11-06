@@ -280,6 +280,33 @@ def test_controls_menu_changes_playback_for_everyone_and_jump_to_live(episode_di
     )  # the client was sent the keyframe world
 
 
+def test_jump_to_live_keeps_the_client_connected(episode_dir, tmp_path):
+    """Regression: a world reload emptied Groups.player, the mirror counted zero spectators and exited under the client.
+
+    The client here also runs the NetClient loop (client snapshots, pings, the 20 s snapshot and 30 s world-data timeouts) like the real one.
+    """
+    with MirrorProcess(
+        episode_dir, tmp_path / "m", free_port(), speed="1", start_paused=True, idle_exit=1
+    ) as m:
+        m.wait_event("ready")
+        r = run_client(
+            "--port",
+            str(m.port),
+            "--steps",
+            "say:/live|wait:2|sleep:4",
+            "--stay",
+            "1",
+            "--timeout",
+            "60",
+            log=tmp_path / "c.log",
+        )
+        s = m.status()
+        assert m.proc.poll() is None, "the mirror exited while a spectator was connected"
+    assert r["exit_code"] == 0 and r["connected_at_end"] and not r["disconnected"], r["notes"]
+    assert len(r["worlds"]) == 2 and s["resync_log"][-1]["reason"] == "live" and s["spectators"] == 1
+    assert r["entity_snapshots"] > 20  # snapshots kept flowing into the reloaded world
+
+
 def _lobby_port() -> int:
     with socket.socket() as s:
         try:

@@ -37,6 +37,8 @@ import static mindustry.Vars.*;
  *   --controls-pick N            in the menu titled "Replay controls", press option N
  *   --hash-after-load            record the state-hash sections of every world received
  *   --worlds N                   number of worlds to wait for (default 1, or 2 with --menu-pick)
+ *   --steps S                    after the last world arrived, run "a|b|c": say:TEXT (chat line), wait:N (until N worlds were received),
+ *                                sleep:SECONDS, menu:TITLE:OPTION (press an option of the next menu with that title), hud:TEXT (wait for a HUD containing TEXT)
  *   --spam                       after joining a mirror, send actions a spectator must not be able to send
  *   --stay S                     seconds to stay on the final server after the scripted steps (default 3)
  *   --timeout S                  overall limit (default 120)
@@ -56,7 +58,11 @@ public class SpectateClient{
     static String hostNow;
     static int portNow;
 
-    static String pick, hashAfterLoad;
+    static String pick, hashAfterLoad, steps;
+    static long lastPump;
+    static volatile boolean everConnected, disconnected, expectedDisconnect;
+    static String disconnectNote = "";
+    static final java.util.List<Jval> menuQueue = new java.util.ArrayList<>();
     static int controlsPick = Integer.MIN_VALUE;
     static boolean spam, doHash;
     static int pickedLobby, pickedControls, wantWorlds;
@@ -81,6 +87,7 @@ public class SpectateClient{
                 case "--controls-pick" -> controlsPick = Integer.parseInt(args[++i]);
                 case "--hash-after-load" -> doHash = true;
                 case "--spam" -> spam = true;
+                case "--steps" -> steps = args[++i];
                 case "--worlds" -> wantWorlds = Integer.parseInt(args[++i]);
                 case "--stay" -> stay = Double.parseDouble(args[++i]);
                 case "--timeout" -> timeout = Double.parseDouble(args[++i]);
@@ -126,6 +133,9 @@ public class SpectateClient{
         out.put("entity_snapshots", snapshots);
         out.add("notes", notes);
         out.put("ok", ok);
+        out.put("connected_at_end", net.active() && !disconnected);
+        out.put("disconnected", disconnected);
+        out.put("last_hud", lastHud);
         stdout.println(out.toString(Jval.Jformat.plain));
         stdout.flush();
         try{ net.disconnect(); }catch(Throwable ignored){}
@@ -135,12 +145,16 @@ public class SpectateClient{
     // ------------------------------------------------------------------ the script
 
     static boolean script(Engine engine, long deadline, double stay) throws Exception{
-        boolean spammed = false;
+        boolean spammed = false, stepsDone = steps == null;
         int seen = 0;
         long lastWorldAt = 0;
         while(System.currentTimeMillis() < deadline){
             pump(engine);
             Thread.sleep(10);
+            if(disconnected){
+                notes.add("disconnected unexpectedly: " + disconnectNote);
+                return false;
+            }
             if(worldCount > seen){
                 seen = worldCount;
                 lastWorldAt = System.currentTimeMillis();
@@ -151,25 +165,154 @@ public class SpectateClient{
                     spammed = true;
                     spamActions();
                 }
-                if(System.currentTimeMillis() - lastWorldAt > stay * 1000 && (!spam || spammed) && menuScriptDone()) return true;
+                if(!stepsDone && (!spam || spammed) && menuScriptDone() && System.currentTimeMillis() - lastWorldAt > 1000){
+                    stepsDone = true;
+                    if(!runSteps(engine, deadline)) return false;
+                    lastWorldAt = System.currentTimeMillis();
+                    seen = worldCount;
+                }
+                if(stepsDone && System.currentTimeMillis() - lastWorldAt > stay * 1000 && (!spam || spammed) && menuScriptDone()) return !disconnected;
             }
         }
         notes.add("timed out; worlds=" + worldCount + " redirects=" + redirects.asArray().size);
         return false;
     }
 
+    static int menuSeq, menuMark;
+
+    /** Runs the --steps script: what a person does after joining (chat commands, menu buttons, waiting for a reload). */
+    static boolean runSteps(Engine engine, long deadline) throws Exception{
+        for(String step : steps.split("\\|")){
+            String[] kv = step.split(":", 3);
+            String arg = kv.length > 1 ? kv[1] : "";
+            long end;
+            switch(kv[0]){
+                case "say" -> {
+                    String text = step.substring(4);
+                    notes.add("say: " + text);
+                    Call.sendChatMessage(text);
+                }
+                case "sleep" -> {
+                    end = System.currentTimeMillis() + (long)(Double.parseDouble(arg) * 1000);
+                    while(System.currentTimeMillis() < end && !disconnected){
+                        pump(engine);
+                        Thread.sleep(10);
+                    }
+                }
+                case "wait" -> {
+                    int n = Integer.parseInt(arg);
+                    end = Math.min(deadline, System.currentTimeMillis() + 30_000);
+                    while(worldCount < n && System.currentTimeMillis() < end && !disconnected){
+                        pump(engine);
+                        Thread.sleep(10);
+                    }
+                    if(worldCount < n){
+                        notes.add("step '" + step + "' timed out (worlds=" + worldCount + (disconnected ? ", disconnected" : "") + ")");
+                        return false;
+                    }
+                }
+                case "hud" -> {
+                    end = System.currentTimeMillis() + 15_000;
+                    while(!lastHud.contains(arg) && System.currentTimeMillis() < end && !disconnected){
+                        pump(engine);
+                        Thread.sleep(10);
+                    }
+                    if(!lastHud.contains(arg)){
+                        notes.add("step '" + step + "' timed out; last hud: " + lastHud.replace('\n', '/'));
+                        return false;
+                    }
+                }
+                case "menu" -> {
+                    String title = arg;
+                    int option = Integer.parseInt(kv[2]);
+                    end = System.currentTimeMillis() + 10_000;
+                    Jval found = null;
+                    while(found == null && System.currentTimeMillis() < end && !disconnected){
+                        pump(engine);
+                        Thread.sleep(10);
+                        synchronized(menuQueue){
+                            for(Jval m : menuQueue) if(m.getInt("seq", 0) > menuMark && title.equals(m.getString("title", ""))) found = m;
+                        }
+                    }
+                    if(found == null){
+                        notes.add("step '" + step + "': no menu titled '" + title + "'");
+                        return false;
+                    }
+                    Call.menuChoose(player, found.getInt("id", 0), option);
+                }
+                default -> throw new IllegalArgumentException("unknown step " + step);
+            }
+            synchronized(menuQueue){ menuMark = menuSeq; }
+            if(disconnected){
+                notes.add("disconnected unexpectedly during '" + step + "': " + disconnectNote);
+                return false;
+            }
+        }
+        return true;
+    }
+
     static boolean menuScriptDone(){
         return controlsPick == Integer.MIN_VALUE || pickedControls > 0;
     }
 
+    static final Timekeeper syncTime = Timekeeper.ofMillis(66), planTime = Timekeeper.ofSeconds(0.5f), pingTime = Timekeeper.ofSeconds(1f);
+    static int lastSent;
+    static float timeoutLeft = 60 * 30;
+
+    /**
+     * One iteration of the client's game loop: posted tasks, the clock, and what {@code NetClient.update} / {@code sync} do for a
+     * client that is not walking a unit (the real {@code sync} needs the input handler, which a headless client does not have):
+     * the client snapshot, the ping, the plan snapshot, the "no entity snapshots for 20 s" timeout and the 30 s world-data timeout.
+     */
     static void pump(Engine engine){
         engine.app.drainPosts();
         Time.update();
+        long now = System.currentTimeMillis();
+        if(now - lastPump < 16) return;
+        float dt = Math.min((now - lastPump) / 16.67f, 5f);
+        lastPump = now;
+        try{
+            if(!net.client()) return;
+            if(state.isGame()){
+                if(!netClient.isConnecting()){
+                    if(syncTime.poll()){
+                        Call.clientSnapshot(lastSent++, -1, true, player.x, player.y, 0f, 0f, 0f, 0f, 0f, 0f, null, false, false, false, false,
+                            null, 0, null, camX, camY, 1920f / 4f, 1080f / 4f);
+                    }
+                    if(pingTime.poll()) Call.ping(Time.millis());
+                    if(planTime.poll()) Call.clientPlanSnapshot(++player.lastPreviewPlanGroup, (mindustry.io.TypeIO.ClientBuildPlans)null);
+                    Field f = NetClient.class.getDeclaredField("lastSnapshotTimestamp");
+                    f.setAccessible(true);
+                    long last = f.getLong(netClient);
+                    if(last > 0 && Time.timeSinceMillis(last) > 20_000){
+                        failDisconnect("timed out after not receiving entity snapshots for 20 s");
+                    }
+                    timeoutLeft = 60 * 30;
+                }
+            }else if(!netClient.isConnecting()){
+                failDisconnect("not in a game and not connecting");
+            }else{
+                timeoutLeft -= dt;
+                if(timeoutLeft < 0) failDisconnect("world data did not arrive in 30 s");
+            }
+        }catch(Throwable t){
+            notes.add("client loop failed: " + t);
+        }
+    }
+
+    static void failDisconnect(String why){
+        Log.err("client would disconnect: @", why);
+        disconnected = true;
+        disconnectNote = why;
+        notes.add("disconnect: " + why);
+        expectedDisconnect = true;
+        netClient.disconnectQuietly();
     }
 
     static void connect(String host, int port){
         worldLoaded = false;
         awaitWorld = true;
+        timeoutLeft = 60 * 30;
         netClient.beginConnecting();
         net.connect(host, port, () -> {});
     }
@@ -210,7 +353,11 @@ public class SpectateClient{
                 for(String s : row) r.add(s == null ? "" : s);
                 options.add(r);
             }
-            menus.add(Jx.obj("id", p.menuId, "title", p.title, "message", p.message, "options", options));
+            synchronized(menuQueue){
+                Jval rec = Jx.obj("id", p.menuId, "title", p.title, "message", p.message, "options", options, "seq", ++menuSeq);
+                menus.add(rec);
+                menuQueue.add(rec);
+            }
             Log.info("menu '@' (@ rows)", p.title, p.options.length);
             if(p.title != null && p.title.equals("Episodes") && pick != null && pickedLobby == 0){
                 int index = 0;
@@ -235,6 +382,7 @@ public class SpectateClient{
             Log.info("redirect to @:@", p.ip, p.port);
             redirects.add(Jx.obj("ip", p.ip, "port", p.port));
             // NetClient.connect(ip, port): drop the connection and join the new server
+            expectedDisconnect = true;
             netClient.disconnectQuietly();
             worldLoaded = false;
             awaitWorld = false;
@@ -245,6 +393,7 @@ public class SpectateClient{
                 hostNow = p.ip;
                 portNow = p.port;
                 Groups.clear();
+                expectedDisconnect = false;
                 connect(p.ip, p.port);
             });
         });
@@ -280,6 +429,14 @@ public class SpectateClient{
         ObjectMap<Class<?>, arc.func.Cons<Object>> listeners = (ObjectMap<Class<?>, arc.func.Cons<Object>>)f.get(net);
         Method finish = NetClient.class.getDeclaredMethod("finishConnecting");
         finish.setAccessible(true);
+        arc.func.Cons<Object> origDisconnect = listeners.get(Disconnect.class);
+        listeners.put(Disconnect.class, o -> {
+            if(!expectedDisconnect){
+                disconnected = true;
+                disconnectNote = "Disconnect event" + (o instanceof Disconnect d && d.reason != null ? " (" + d.reason + ")" : "");
+            }
+            if(origDisconnect != null) origDisconnect.get(o);
+        });
         listeners.put(WorldStream.class, o -> {
             WorldStream data = (WorldStream)o;
             Log.info("Received world data: @", Strings.formatByteCount(data.stream.available()));
