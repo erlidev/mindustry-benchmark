@@ -682,8 +682,12 @@ final class Records{
             }
             calc.put("shots_per_s", RJ.num(rate));
         }else if(t instanceof LiquidTurret lt){
-            for(var e : lt.ammoTypes.entries()){
-                ammo.add(ammoEntry(e.key.name, e.value, rate, t));
+            // the map's iteration order follows identity hashes of the liquids, which differ between JVM runs: sort by name
+            Seq<Liquid> keys = new Seq<>();
+            for(var e : lt.ammoTypes.entries()) keys.add(e.key);
+            keys.sort((a, b) -> a.name.compareTo(b.name));
+            for(Liquid l : keys){
+                ammo.add(ammoEntry(l.name, lt.ammoTypes.get(l), rate, t));
             }
             calc.put("shots_per_s", RJ.num(rate));
         }else if(t instanceof PowerTurret pt){
