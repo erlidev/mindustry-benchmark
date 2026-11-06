@@ -4,4 +4,5 @@ id: campaign-v1
 title: Serpulo campaign set
 scenarios:
   - campaign/ch1-ground-zero
+  - campaign/ch2-frozen-forest
   - campaign/serpulo-full

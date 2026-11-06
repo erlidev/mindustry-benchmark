@@ -1,0 +1,11 @@
+{
+ "name": "ch1-done",
+ "description": "After chapter 1 (reference bot): groundZero captured, drill/conveyor/duo/copper-wall/junction/router/scatter researched, base just founded on frozenForest (core-shard, 1199 copper, 64 lead; groundZero keeps ~1000 copper)",
+ "source": "campaign/ch1-ground-zero seed 0 (ch1-ground-zero-s0-1105-232356-4fa7)",
+ "files": [
+  "settings.bin",
+  "saves/sector-serpulo-170.msav",
+  "saves/sector-serpulo-64.msav"
+ ],
+ "sha256": "1d2cb6e7ace98bd265aad3172ae344103dd39ee7e924ee803ba887b1f4079f98"
+}

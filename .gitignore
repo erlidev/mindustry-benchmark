@@ -14,3 +14,4 @@ worker/.gradle/
 uv.lock.bak
 results/
 !scenarios/maps/*.msav
+!scenarios/checkpoints/**/*.msav

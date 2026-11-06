@@ -455,3 +455,49 @@ class CampaignEpisode(Episode):
         )
         if "text" in rec:
             rec["text"] += f"\ncampaign: {state}"
+
+
+def fingerprint_extra(scenario: Scenario) -> str:
+    """Baseline fingerprint of everything campaign-specific: the worker's campaign package, this module family and the
+    checkpoint the scenario starts from (``mdb baseline`` marks a baseline stale when any of it changes)."""
+    from .baselines import _code, _sha
+    from .scenario import REPO_ROOT
+
+    parts = [f.name.encode() + f.read_bytes() for f in sorted((REPO_ROOT / "worker/src/main/java/mdb/worker/campaign").glob("*.java")) if f.name != "PresetDump.java"]
+    for name in ("campaign.py", "campaign_tools.py", "campaign_bots.py"):
+        parts.append(_code((Path(__file__).parent / name).read_bytes()))
+    parts.append(str(scenario.campaign.get("checkpoint_sha256", "")).encode())
+    return _sha(*parts)
+
+
+# ---------------------------------------------------------------------- CLI
+
+
+def cmd_campaign(args: Any) -> int:
+    import subprocess
+    import sys
+
+    from .replay import resolve_run_dir
+    from .scenario import REPO_ROOT, SCENARIO_DIR
+    from .worker_client import ENGINE_ASSETS, ENGINE_JAR, WORKER_JAR, find_java
+
+    if args.campaign_cmd == "presets":
+        cp = ":".join([str(WORKER_JAR), str(ENGINE_JAR), str(ENGINE_ASSETS)])
+        return subprocess.call(
+            [find_java(), "-XX:+UseSerialGC", "-Xmx512m", "-cp", cp, "mdb.worker.campaign.PresetDump", "--out", str(REPO_ROOT / "reference" / "campaign_presets.json")]
+        )
+    try:
+        run_dir = resolve_run_dir(args.episode, args.runs)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    ep = json.loads((run_dir / "episode.json").read_text())
+    if ep.get("scenario", {}).get("mode") != "campaign":
+        sys.exit(f"{run_dir.name} is not a campaign episode")
+    if not (run_dir / "metrics.json").is_file():
+        sys.exit("the episode has not finished (its data directory is only complete after the final save); abort or finish it first")
+    root = Path(args.out_root) if args.out_root else SCENARIO_DIR / "checkpoints"
+    out = make_checkpoint(
+        run_dir / "data", root / args.name, name=args.name, description=args.description, source=f"{ep['scenario']['id']} seed {ep['seed']} ({run_dir.name})"
+    )
+    print(f"checkpoint {out} ({len(checkpoint_files(out))} files, sha256 {checkpoint_sha256(out)[:16]})")
+    return 0
