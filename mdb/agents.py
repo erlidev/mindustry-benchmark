@@ -27,6 +27,9 @@ def command(kind: str, url: str, model: str | None, extra: list[str], work: Path
             f"mcp_servers.mindustry.url={json.dumps(url)}",
             "-c",
             'mcp_servers.mindustry.bearer_token_env_var="MDB_SLOT_TOKEN"',
+            # `exec` cannot prompt for MCP approval. Approve only the episode server.
+            "-c",
+            'mcp_servers.mindustry.default_tools_approval_mode="approve"',
             "-c",
             'web_search="disabled"',
         ]

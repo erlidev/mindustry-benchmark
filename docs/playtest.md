@@ -95,7 +95,9 @@ It passes the slot token through the environment and removes `MDB_OPERATOR_TOKEN
 It does not change the episode or end it when the client stops. Check the result with `mdb episode status <id>`;
 use `mdb episode abort <id>` if the agent stopped before the episode ended.
 
-Codex runs with a read-only sandbox and web search disabled. Pi exposes the game tools directly and disables built-in tools.
+Codex runs with a read-only sandbox and web search disabled. The launcher sets
+`mcp_servers.mindustry.default_tools_approval_mode="approve"` so game tools can run without approval prompts in `codex exec`.
+This setting applies only to the `mindustry` MCP server. Pi exposes the game tools directly and disables built-in tools.
 OpenCode denies tools by default and permits `mindustry_*`. User configuration, plugins, or flags can change client behaviour.
 These are local, self-reported play-tests, as specified in `docs/spec.md:853`. They do not use the verified Inspect sandbox.
 Record the client version, model, and settings with any result you share. The launcher does not create an `mdb run` result bundle
@@ -142,6 +144,11 @@ uv run mdb baseline reference --seeds 0,1,2   # scripted bot through the same MC
 Both run an in-process service, play through the real MCP endpoint, and print the waves survived per seed.
 
 ## Troubleshooting
+
+- Codex reports that a game tool requires approval, but the session cannot ask for it: use the updated launcher.
+  For an older checkout, add `-c 'mcp_servers.mindustry.default_tools_approval_mode="approve"'` after `--`.
+  This permits briefing and game actions. A global `approval_policy="never"` does not grant MCP tool approval.
+  See [Codex MCP approval settings](https://developers.openai.com/codex/mcp/).
 
 - `capacity`: two episodes are already running (`--max-episodes` on `mdb serve`); abort one.
 - `briefing_required`: call `get_briefing` first (the game stays paused at tick 0 until then, or until the 300 s join timeout).

@@ -1,5 +1,19 @@
 # Status log (newest first)
 
+## 2026-11-05 - Codex local MCP approval fix
+
+A local `codex exec` play-test stopped before `get_briefing`: the game tools required approval,
+but the session could not ask for it. The launcher did not set an MCP approval mode.
+It now sets `mcp_servers.mindustry.default_tools_approval_mode="approve"` for the episode server.
+The read-only shell sandbox and disabled web search stay in place. No global approval bypass was added.
+The play-test guide includes the setting and a workaround for older checkouts.
+
+Validation: Codex CLI 0.167.0 accepted the setting through `codex mcp get mindustry --json`;
+an invalid mode failed configuration loading and listed `approve` as a valid value.
+The official [MCP configuration guide](https://developers.openai.com/codex/mcp/) documents the server setting.
+19 launcher and harness tests passed; Ruff checks passed. Tests check the server approval setting
+and retained shell sandbox. No model session was run for this fix.
+
 ## 2026-11-05 - local Codex, Pi, and OpenCode play support
 
 Added `mdb play <codex|pi|opencode>` for an existing episode. The command accepts a model ID,
