@@ -27,7 +27,7 @@ regenerates into a temp dir and fails on any difference; `bootstrap.sh` runs it 
 clearer (units, coordinates, returns) and the per-description cap in `test_mcp_integration` is 800 characters. `mdb play codex` passes `--disable computer_use/browser_use/browser_use_external/apps`. AGENTS.md: phase, layout and commands brought up to date.
 
 **Slow suites, run once on the tree at this entry:** determinism subset (`pytest -m slow tests/test_determinism.py -k "fresh_jvms or second_load or hash_codes"`, 3 runs per case) 7 passed in 34 s; `tests/test_spectate.py` + `tests/test_scenarios.py` (incl. reference bot replay EXACT for lab/graphite, attack/outpost, fortress, legion,
-stained-mountains) 34 passed in 76 s; default suite `uv run pytest` passed except for the campaign tests that were mid-edit at the time.
+stained-mountains) 34 passed in 76 s; default suite `uv run pytest` (after the campaign agent finished): 230 passed, 1 skipped, 11 deselected (slow) in 148 s, including the tool-list ceiling and context-size tests.
 
 ## 2026-11-06 - milestone 5: Serpulo campaign mode (worker `campaign` package, campaign tools, `campaign/*` scenarios)
 
