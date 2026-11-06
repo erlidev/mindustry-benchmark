@@ -1,5 +1,62 @@
 # Status log (newest first)
 
+## 2026-11-06 - human-parity hand transfers, objectives/issues/income in the digest, enemy route in `get_map_info`, exploit audit
+
+Commit `663a97c`. Tests: `tests/test_agent_visibility.py` (6, real engine), `tests/test_worker_gameplay.py` (transfer tests), `tests/test_context_size.py` (budgets).
+
+**1. Hand-feeding turrets (owner report from a GPT-6 Luna play-test).** Decision (owner): keep the rules as close to what a person can do as possible, restore real-time limits in game time instead of banning.
+Vanilla Serpulo allows `transferInventory` into any block (`InputHandler.java:522`); what limits a person is attention, range, one stack, and the deposit cooldown. The paused API removed all of them. Now:
+- `transfer_items` validates against the stack the unit *will* carry (item, amount, capacity 30) and the position it *will* be at (an earlier `move_unit` counts), so `take, give, take, give` can be queued in one turn. Range is `itemTransferRange` 220 wu.
+- Applying a transfer only queues it (`worker/.../actions/Transfers.java`). One transfer runs per tick at most; a deposit waits until the destination's cooldown since the slot's last deposit has passed, as `InputHandler.canDepositItem` computes it
+  (`Block.depositCooldown` when >= 0, else `rules.itemDepositCooldown` 0.5 s; **turrets have 0.5-2 s**: a duo is 2 s = 120 ticks), a transfer out of range waits up to 600 ticks for the unit, then drops with a `transfer_failed` event.
+  The service stretches the `wait` (up to 1800 ticks, logged as ordinary `steps`, so `mdb replay` matches: tested) until the queue is empty, or clears it when an `until` fired.
+- `rules.onlyDepositCore` (engine rule, also honoured by processors: `LExecutor.java:526`) is **set only by the four labs**, which measure automated logistics (same reason `unloader` is banned there). Hand deposits never count as lab deliveries anyway: `CoreBuild.handleStack` does not touch `coreItemCount` (`CoreBlock.java:790` vs `:889`).
+- Mining with the builder is not offered (no tool); the owner says it would be fine.
+Measured: filling six duos with 15 copper each takes 6 x 120 ticks of game time (it was instant). It is still allowed and still strong early: in the play-tests below both Luna runs hand-fed 50+ times.
+
+**2. Objectives and diagnostics reach the model.** `show_objectives` was `false` in ground-zero, frozen-forest and stained-mountains (the owner's report), now removed (default true). The digest carries the active `MapObjectives`
+(`untrusted_text` = text + details with colour tags and icon glyphs stripped, <= 450 chars; `markers: [{kind, x, y, untrusted_text}]`, <= 4 objectives x 3 markers) in the briefing (`map_objectives`), in `get_status` always, and in `wait` when they change.
+Ground Zero shows e.g. "Move into Core: 0/5 Copper" + marker "Research and place conveyors to move the mined resources from drills to the core". New digest items (compact, only when they apply; facts, no advice):
+`income` (items per minute that blocks delivered into the core during the last wait, from `state.stats.coreItemCount`; 0 = that line stopped; `income_none` after 15 s with no delivery at all), and `issues`:
+`drills_blocked` (drill buffer full), `turrets_no_ammo`, `no_power`, `build_stalled` (+ which items the core is short of). `get_status` always lists issues; `wait` only when they changed (`issues: {}` clears).
+**4. Map understanding.** `get_map_info` (and the briefing, without the overview) now give: ground spawns, `drop_zone_radius`, the **ground route** to the core as <= 9 waypoints with length and walking time per ground unit type, the **air entry points** (`WaveSpawner.eachFlyerSpawn`
+rule) with straight-line flight time, `lighting`, and an **ASCII overview** (`cols` 8-128, default 40; cropped to the playable area widened to spawns, cores and route; legend: S spawn, C/E cores, + route, b/e buildings, # rock, ~ deep water, ore letters).
+The route is a pure read (`observe/Terrain.java`): Dijkstra from the cores with `Pathfinder.costGround` over `pathfinder.get(x,y)` then the engine's greedy 8-neighbour descent; it needs no flow-field progress and creates no engine state (a query cannot change an episode). Ground Zero: 184 tiles, dagger 49 s; Frozen Forest 149 tiles, dagger 40 s; Stained Mountains 342 tiles, dagger 91 s.
+Results: `get_map_info` ~360-680 tokens with the overview (budget 800), 250 without; the briefing is ~520-540 tokens (ceiling 700).
+
+**Fog / darkness findings.** `rules.fog` is false in every scenario (the worker rejects `true`). `rules.staticFog` is true in all rules but is inert with fog off; `lighting` is false everywhere (the `ambientLight` default alpha 0.99 is unused).
+The dark vignette in the client is **not fog**: it is `rules.limitMapArea` (`BlockRenderer.java:314-326`, `World.getDarkness`), set only on **Ground Zero** (playable x 90-159, y 20-79 of 256x256); everything else on the map stays queryable, building there fails as `darkness`,
+the player's unit cannot leave the area (`UnitComp.java:679`) but **AI units can**: the enemy spawn (135,230) is outside it. Frozen Forest, Craters, Stained Mountains and the custom maps have no limit.
+
+**3. Exploit audit** (paused/turn-based setup and our API). Principle: restore the human cost in game time; a toggle only where parity cannot be reproduced.
+| Candidate | Finding | Decision |
+| --- | --- | --- |
+| Hand-feeding turrets / crafters from the core | free and instant in a paused turn | parity: range + stack + deposit cooldown in game time (above); labs `onlyDepositCore` |
+| Hand-carrying from drills to bypass belts | `requestItem` takes from any building | allowed (a person can); lab deposits are core-only; not a delivery in `coreItemCount` |
+| Deconstruct / rebuild refund loops | refund is `deconstructRefundMultiplier` 0.5 (`ConstructBlock.java:335-398`); 1-cost items round up (a conveyor refunds its copper, as in the game) | no gain possible; none |
+| Queued plans inside enemy range | engine `Build.validPlace`: `enemyCoreBuildRadius` (verified: `enemy_core_radius` at 6 tiles from the outpost core), drop zone, `darkness`; plans re-validated at apply and by the builder | engine-enforced; none |
+| Command spam / micro | orders apply at one instant at the start of the wait; every action call adds 5 ticks and a wait lasts >= 30 ticks | that is the human-click pacing; none |
+| `wait` returning without advancing | min advance is run before any `until` is checked; test `test_wait_with_a_true_condition_still_advances` | none |
+| Free calls / budget holes | free tools count toward `max_tool_calls` but not `max_calls_per_turn`; calls rejected for bad params are not counted but return nothing useful | none |
+| Processors / `ucontrol` | the player's unit is not logic-controllable (`PlayerComp.java:174`); privileged statements assemble to no-ops in normal processors (also via schematic configs); logic `itemDrop` obeys `allowDeposit`; units moved items by logic never count as deliveries | none |
+| Alpha mining as economy in labs | no mining tool; and `handleStack` deliveries are not counted | none; mining by hand allowed by the owner if ever added |
+| Hidden information | fog is off in v1 (documented): enemy buildings and units, wave lists (`wave_info` <= 50 waves, like the in-game dialog) are visible; reference tools are public | documented |
+| Reconnect / resign | the token keeps one episode; `get_briefing` is idempotent; `resign` scores the state as it stands (only tie-breaks gain) | none |
+| Schematic bypass of `write_processor` validation | processor configs inside schematics are assembled by the engine as non-privileged | none |
+Open: hand-feeding is still the cheapest early defense for a model that does not build an economy (see below); if the private pack should measure logistics there, set `onlyDepositCore` in that scenario (a documented toggle).
+
+**Play-tests (Codex, GPT-6 Luna, high effort, seed 3, MCP tools only; before = the tree without these changes, after = with; one run each, so noise is large)**
+| Scenario | Before | After | Notes |
+| --- | --- | --- | --- |
+| survival/ground-zero-15 | 6/15, 62 calls, 10 turns | 7/15, 123 calls, 35 turns | after: saw 16 objective lines and 31 issue lines, connected one drill to the core after "drills stop because they fill the turrets", but built 3 drills and 22 walls only; hand-fed 25 times |
+| survival/frozen-forest-15 | 4/15, 295 calls | 4/15, 240 calls | after: **no drill and no conveyor at all**, 24 duos + 57 walls, 52 hand-feeds; saw 19 objective lines ("mine coal with mechanical drills") and 38 `issues: turrets without ammo`; `get_map_info` once |
+Reading: the new visibility did not measurably help Luna (6->7, 4->4 on one seed; within noise). It read the hints and the `issues` lines and acted on the narrow one (ammo), but did not turn them into an economy; with the parity rules the cheapest plan for this model is still hand-fed duos plus walls.
+An earlier Sonnet 5.5 (medium) run on the same build (ground-zero-15, seed 3, no before run) built drills + belts at once, used the objective text, income and issues lines and reached 13/15 (0.857). Luna runs cost 1.9-12 M cached input tokens each.
+The Codex launcher worked end to end for the first time (`mdb play codex`); it keeps the user's Codex config, so computer-use/browser tools were switched off with `--disable computer_use --disable browser_use --disable browser_use_external --disable apps`.
+
+**Baselines**: scenario and map fingerprints changed (labs: `onlyDepositCore`; three survival scenarios: objectives shown), regenerated with `mdb baseline generate --set core-v1|hard-v1 --seeds 0,1,2`.
+Reference bots hand-feed duos/hails with the same take-then-give pattern; it now takes game time per deposit (see baselines.json for the means).
+
 ## 2026-11-06 - `screenshot` tool: the real game's look, rendered off to the side
 
 **What**: `screenshot(x, y, w, h, scale?, highlight?, grid?)` returns a PNG of a tile rectangle (real sprites, rotations, belt items, units, ore, floors, shadows, team colours, build plans,

@@ -84,6 +84,7 @@ uv run mdb play opencode --model '<provider/model-id>' -- --variant medium --for
 ```
 
 Run one command per episode. Each command runs without an interactive prompt and returns the client's exit code.
+Codex keeps your user config (computer-use/browser tools included): for clean play-tests add `--disable computer_use --disable browser_use --disable browser_use_external --disable apps` after `--`.
 Use `--url http://HOST:PORT/mcp/v1` before `--` for a different service address. `--token` can replace the environment variable.
 Omit `--model` to use the client's default model. Put all other client settings after `--`; these flags go directly to the client.
 Use the client's help to check the flags and reasoning levels that your installed version and model support.
@@ -119,6 +120,9 @@ Configuration references: [Codex MCP](https://developers.openai.com/codex/mcp/),
 `read_processor`, `validate_mlog`, `mlog_reference`), `notes_read`/`notes_write`, `api_manual`, `lookup`.
 The tools list is about 4.5k tokens on the wire (was 6.7k; ceiling enforced in `tests/test_mcp_protocol.py`), with annotations
 (`readOnlyHint` on queries, `destructiveHint: false` on actions) and compact output schemas.
+
+Hand transfers follow human parity (`transfer_items`: in range, one stack, deposits spaced by the destination's cooldown in game time; the wait stretches to finish them).
+Map objectives, `income`, `issues` and the enemy route (`get_map_info`) are reported to the agent; see `docs/STATUS.md` (2026-11-06 entry) for what they showed in play-tests.
 
 Rules of the road (also in `api_manual`): actions are validated immediately and applied at the next `wait`; the game only advances
 in `wait` (default 300 ticks, at most 3600; minimum advance 30 ticks + 5 per action call); per turn at most 50 non-free calls
