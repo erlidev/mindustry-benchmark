@@ -28,7 +28,7 @@ clearer (units, coordinates, returns) and the per-description cap in `test_mcp_i
 
 **Slow suites, run once on the tree at this entry:** determinism subset (`pytest -m slow tests/test_determinism.py -k "fresh_jvms or second_load or hash_codes"`, 3 runs per case) 7 passed in 34 s; `tests/test_spectate.py` + `tests/test_scenarios.py` (incl. reference bot replay EXACT for lab/graphite, attack/outpost, fortress, legion,
 stained-mountains) 34 passed in 76 s; default suite `uv run pytest` (after the campaign agent finished): 230 passed, 1 skipped, 11 deselected (slow) in 148 s, including the tool-list ceiling and context-size tests.
-**Fresh clone:** `git clone` + `engine/scripts/bootstrap.sh` (JDK, engine fetch/patch/build, worker build, uv sync, `build-reference.sh --check`, default suite) finished green, 228 passed, about 4.5 minutes in total on this machine (Gradle and JDK downloads were cached by the network/disk).
+**Fresh clone:** `git clone` + `engine/scripts/bootstrap.sh` (JDK, engine fetch/patch/build, worker build, uv sync, `build-reference.sh --check`, default suite) finished green, 228 passed, about 4.5 minutes in total on this machine.
 
 ## 2026-11-06 - milestone 5: Serpulo campaign mode (worker `campaign` package, campaign tools, `campaign/*` scenarios)
 
