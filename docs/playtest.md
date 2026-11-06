@@ -84,7 +84,7 @@ uv run mdb play opencode --model '<provider/model-id>' -- --variant medium --for
 ```
 
 Run one command per episode. Each command runs without an interactive prompt and returns the client's exit code.
-Codex keeps your user config (computer-use/browser tools included): for clean play-tests add `--disable computer_use --disable browser_use --disable browser_use_external --disable apps` after `--`.
+`mdb play codex` passes `--disable computer_use --disable browser_use --disable browser_use_external --disable apps` itself, so Codex does not load your computer-use/browser tools or apps next to the episode; the rest of your Codex config still applies.
 Use `--url http://HOST:PORT/mcp/v1` before `--` for a different service address. `--token` can replace the environment variable.
 Omit `--model` to use the client's default model. Put all other client settings after `--`; these flags go directly to the client.
 Use the client's help to check the flags and reasoning levels that your installed version and model support.

@@ -12,6 +12,7 @@ from pathlib import Path
 from harness.prompt import TASK_PROMPT
 
 AGENTS = ("codex", "pi", "opencode")
+CODEX_DISABLED_FEATURES = ("computer_use", "browser_use", "browser_use_external", "apps")
 
 
 def command(kind: str, url: str, model: str | None, extra: list[str], work: Path) -> list[str]:
@@ -32,6 +33,8 @@ def command(kind: str, url: str, model: str | None, extra: list[str], work: Path
             'mcp_servers.mindustry.default_tools_approval_mode="approve"',
             "-c",
             'web_search="disabled"',
+            # Codex otherwise loads the user's own computer-use and browser tools into the session; the agent gets only the episode.
+            *[arg for feature in CODEX_DISABLED_FEATURES for arg in ("--disable", feature)],
         ]
     elif kind == "pi":
         config = work / ".pi" / "mcp.json"

@@ -38,6 +38,8 @@ def test_play(agent, monkeypatch):
             assert argv[argv.index("--sandbox") + 1] == "read-only"
             assert "--dangerously-bypass-approvals-and-sandbox" not in argv
             assert not any(setting.startswith("apps._default.") for setting in argv)
+            disabled = [argv[i + 1] for i, a in enumerate(argv) if a == "--disable"]
+            assert disabled == ["computer_use", "browser_use", "browser_use_external", "apps"]
         return SimpleNamespace(returncode=7)
 
     monkeypatch.setattr("mdb.agents.subprocess.run", run)
