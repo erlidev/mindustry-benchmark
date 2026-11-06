@@ -57,6 +57,8 @@ class AnthropicProvider:
             raise ProviderFatal(f"{e.status_code}: {e.message}") from e
         except (anthropic.APIConnectionError, anthropic.APITimeoutError) as e:
             raise ProviderRetryable(f"{type(e).__name__}: {e}") from e
+        except TypeError as e:  # the SDK raises this when no credentials resolve
+            raise ProviderFatal(f"Anthropic credentials missing (set ANTHROPIC_API_KEY or run `ant auth login`): {e}") from e
         return from_anthropic(resp)
 
 
