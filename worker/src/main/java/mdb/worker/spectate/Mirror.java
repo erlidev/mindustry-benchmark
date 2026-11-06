@@ -525,8 +525,11 @@ public class Mirror{
             remaining = 0;
             checkTurn = -1;
             resyncs++;
-            resyncLog.add(Jx.obj("turn", k.turn, "tick", k.tick, "reason", why, "ms", (System.nanoTime() - t0) / 1_000_000.0));
-            Log.info("reloaded keyframe @ (tick @) in @ ms", k.turn, k.tick, (System.nanoTime() - t0) / 1_000_000);
+            // with the snapshot extras the restored world hashes exactly like the live keyframe (older runs without extras files do not)
+            boolean exact = extras != null && engine.stateHash().equals(k.hash);
+            resyncLog.add(Jx.obj("turn", k.turn, "tick", k.tick, "reason", why, "ms", (System.nanoTime() - t0) / 1_000_000.0,
+                "extras", extras != null, "hash_exact", exact));
+            Log.info("reloaded keyframe @ (tick @) in @ ms (extras @, exact @)", k.turn, k.tick, (System.nanoTime() - t0) / 1_000_000, extras != null, exact);
         }catch(Throwable t){
             Log.err("keyframe reload failed", t);
             state = State.error;

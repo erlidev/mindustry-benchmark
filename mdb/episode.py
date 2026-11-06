@@ -1176,6 +1176,8 @@ class Episode:
             return
         name = f"keyframes/turn-{self.turns_done:04d}.msav"
         self.runlog.write_bytes(name, snap["save"])
+        # the snapshot extras (generator states, entity id counter, update id, time) let a mirror reload restore exactly this state
+        self.runlog.write_json(name.replace(".msav", ".extras.json"), snap.get("extras") or {})
         entry = {
             "turn": self.turns_done,
             "tick": self.tick,

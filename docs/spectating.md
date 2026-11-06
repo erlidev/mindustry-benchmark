@@ -71,11 +71,12 @@ replays at full speed, checks every keyframe and exits (a cheap "does this log s
 
 ## Limits and known approximations
 
-- A keyframe reload is approximate (the save omits bullets in flight, AI state and pathfinder caches, spec "Engine worker") and
-  `keyframes/turn-N.msav` carries no snapshot extras (random-generator state, entity id counter), so after one reload the mirror no longer
-  matches the live hashes exactly and reloads at **every following keyframe** (every 10 turns). Measured cost per reload: 20-50 ms plus the world re-sent to each
-  spectator. Writing `turn-N.extras.json` next to each keyframe (the `Episode._keyframe` snapshot already has them) would let `Mirror.reloadFrom` restore those too; not done, since
-  an exact mirror needs no reloads at all (see STATUS).
+- Every keyframe is written with `keyframes/turn-N.extras.json` (generator states, entity id counter, update id, internal time). A reload
+  restores them, so the reloaded world hashes **exactly** like the live keyframe (`resync_log[].hash_exact` in the mirror status; tested by
+  `test_jump_to_live_restores_the_keyframe_exactly_and_playback_continues`). It is still a branch point: the save omits transient state (bullets in
+  flight, unit AI, conveyor item phases; measured: a restored copy of a ground-zero episode differs from the original in building items by the next
+  keyframe, 10 turns later). So after a reload the mirror may mismatch again at later keyframes in a busy episode and reload again (every 10 turns;
+  20-50 ms plus the world re-sent to each spectator). An exact mirror needs no reloads at all (see STATUS). Logs from before this change have no extras files and still reload, inexactly.
 - The mirror follows the live game at `speed` x real time, so with the model thinking it usually waits, but over a long episode it can
   fall far behind a fast live game. Use *Jump to live* (latest keyframe, up to 10 turns behind).
 - Seeking backwards is not offered. Fog, Erekir and multi-team episodes are as unsupported here as in the worker.
