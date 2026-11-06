@@ -13,3 +13,4 @@ engine/dist/
 worker/.gradle/
 uv.lock.bak
 results/
+!scenarios/maps/*.msav

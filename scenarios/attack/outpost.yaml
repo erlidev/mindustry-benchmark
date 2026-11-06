@@ -1,0 +1,34 @@
+id: attack/outpost
+title: Attack - raid on a small outpost
+pack: dev
+map: maps/attack-outpost.msav
+mode: attack
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 1200, lead: 300, graphite: 300}
+  fog: false
+  enemyCoreBuildRadius: 160  # world units: you may build closer than the default 50 tiles, but not within 20 tiles of an enemy core
+# Explicit team rules (spec: attack-mode engine quirk): the enemy base runs the built-in builder and RTS AIs with
+# unlimited resources, so its turrets never run out of ammo and anything destroyed is rebuilt.
+team_rules:
+  crux: {buildAi: true, rtsAi: true, infiniteResources: true}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 36000
+  max_turns: 200
+  max_tool_calls: 2500
+scoring:
+  metric: attack
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Destroy the enemy core (team crux) at the east end of the map, about 72 tiles from yours. It is ringed by duos and a wall
+  line; the enemy has unlimited resources, so its turrets never run out of ammo and it rebuilds what you destroy.
+  You win when no enemy core is left; a win scores 1 plus the fraction of the time limit you had left, anything else scores
+  the fraction of the enemy core's health you removed. You may not build within 20 tiles of an enemy core. You lose if your core is destroyed. You start with copper, lead and
+  300 graphite, and copper and lead ore lie beside your core. Long-range artillery (hail, range ~29 tiles, uses graphite
+  ammo) outranges duos (about 20 tiles); your builder can carry items from your core to a turret within ~27 tiles of it.

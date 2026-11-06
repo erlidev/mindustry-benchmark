@@ -1,0 +1,32 @@
+id: lab/graphite-chain
+title: Lab - graphite production chain
+pack: dev
+map: maps/lab-graphite.msav
+mode: survival
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 600, lead: 150}
+  fog: false
+  bannedBlocks: [unloader]
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 36000
+  max_turns: 200
+  max_tool_calls: 2500
+scoring:
+  metric: item_rate
+  items: [graphite]
+  window_minutes: 5
+  target: 120
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Produce graphite. A coal ore field lies east of your core (about 16 to 30 tiles away); there is no other ore on the
+  map. Graphite comes from a graphite press (2 coal -> 1 graphite). Your score is the graphite delivered into your core
+  per game minute over the last 5 minutes of the episode (10 game minutes in total). You start with 600 copper and 150
+  lead and cannot mine more of either, so spend them where they raise the graphite rate most.
+  There are no enemies.

@@ -353,9 +353,7 @@ def build_operator_app(manager: EpisodeManager, token: str, public_agent_url: st
     async def scenarios(request: Request) -> Response:
         if (r := await guard(request)) is not None:
             return r
-        from .scenario import SCENARIO_DIR
-
-        return JSONResponse({"scenarios": list_scenarios(manager.scenario_root or SCENARIO_DIR)})
+        return JSONResponse({"scenarios": list_scenarios(manager.scenario_root)})
 
     routes = [
         Route(f"{OPERATOR_PREFIX}/episodes", create, methods=["POST"]),

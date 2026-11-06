@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .scenario import parse_scenario
-from .scoring import score_episode
+from .scoring import OutcomeTracker, needs_stats, score_episode
 from .worker_client import WorkerClient
 
 SERVICE_JVM_ARGS = ("-XX:+UseSerialGC", "-Xmx512m", "-Xss4m")
@@ -73,7 +73,11 @@ def replay_episode(
         # the same calls, in the same order, as Episode.start
         slots = ep["slots"]
         load = w.load(
-            scenario.map, scenario.mode, scenario.rules or None, ep["seed"], scenario.team_rules or None
+            scenario.map_file or scenario.map,
+            scenario.mode,
+            scenario.rules or None,
+            ep["seed"],
+            scenario.team_rules or None,
         )
         if from_initial_save:  # restore wipes the world's players, so they are added afterwards
             snap = {
@@ -92,8 +96,7 @@ def replay_episode(
         else:
             log("  (no initial_state_hash in episode.json: older log, initial state not checked)")
         check("initial_tick", 0, int(load.get("tick", 0)))
-        buildings_lost = 0
-        game_over: dict[str, Any] | None = None
+        tracker = OutcomeTracker()
         tick = int(load.get("tick", 0))
         for row in rows:
             slot = row["slot"]
@@ -108,11 +111,7 @@ def replay_episode(
                 r = w.step(int(n))
                 ran += r["ticks"]
                 tick = int(r["tick"]) if "tick" in r else tick + r["ticks"]
-                for e in r.get("events", []):
-                    if e.get("type") == "building_destroyed":
-                        buildings_lost += int(e.get("n", 1))
-                    elif e.get("type") == "game_over":
-                        game_over = {"winner": e.get("winner"), "won": bool(e.get("won"))}
+                tracker.absorb(r.get("events", []))
             check(f"turn {row['turn']} tick_after", row["tick_after"], tick)
             kf = keyframes.get(row["turn"])
             if kf:
@@ -124,19 +123,30 @@ def replay_episode(
         cores = digest.get("cores") or []
         core_hp = min((c["hp"] for c in cores), default=0.0)
         obs = w.observe()
-        outcome = {
-            "wave": int(obs.get("wave", 1)),
-            "won": bool(game_over and game_over.get("won")),
-            "lost": bool(game_over and not game_over.get("won")),
-            "core_hp": core_hp,
-            "buildings_lost": buildings_lost,
-            "tick": int(obs.get("tick", tick)),
-            "final_state_hash": obs.get("state_hash"),
-        }
+        stats = w.call("score_stats") if needs_stats(scenario) else None
+        outcome = tracker.outcome(
+            scenario,
+            wave=int(obs.get("wave", 1)),
+            core_hp=core_hp,
+            tick=int(obs.get("tick", tick)),
+            stats=stats,
+        )
+        outcome["final_state_hash"] = obs.get("state_hash")
         score = score_episode(scenario, outcome)
         if metrics is not None:
             mo = metrics.get("outcome") or {}
-            for k in ("wave", "won", "lost", "buildings_lost", "tick", "final_state_hash"):
+            for k in (
+                "wave",
+                "won",
+                "lost",
+                "buildings_lost",
+                "lost_value",
+                "built_value",
+                "enemy",
+                "production",
+                "tick",
+                "final_state_hash",
+            ):
                 if k in mo:
                     check(f"final {k}", mo[k], outcome[k])
             check("final core_hp", round(mo.get("core_hp", 0.0), 3), round(core_hp, 3))

@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 import yaml
 
-from .scenario import REPO_ROOT, SCENARIO_DIR, ScenarioError
+from .scenario import REPO_ROOT, SCENARIO_DIR, ScenarioError, scenario_roots
 
 SETS_DIR = SCENARIO_DIR / "sets"
 DEFAULT_RESULTS = REPO_ROOT / "results"
@@ -45,15 +45,19 @@ class ScenarioSet:
 
 
 def load_set(ref: str | Path, root: Path | None = None) -> ScenarioSet:
-    root = root or SETS_DIR
+    """A set by name (``scenarios/sets/<name>.yaml``, then ``<private root>/sets/`` for each ``$MDB_PRIVATE_SCENARIOS``
+    root) or by file path."""
+    roots = [root] if root else [r / "sets" for r, _pack in scenario_roots()]
     p = Path(ref)
     if not (p.suffix in (".yaml", ".yml") and p.is_file()):
-        p = root / f"{ref}.yaml"
-        if not p.is_file():
-            known = sorted(x.stem for x in root.glob("*.yaml")) if root.is_dir() else []
+        found = next((r / f"{ref}.yaml" for r in roots if (r / f"{ref}.yaml").is_file()), None)
+        if found is None:
+            known = sorted({x.stem for r in roots if r.is_dir() for x in r.glob("*.yaml")})
             raise ScenarioError(
-                f"scenario set '{ref}' not found under {root}; known sets: {', '.join(known) or 'none'}"
+                f"scenario set '{ref}' not found under {', '.join(str(r) for r in roots)}; "
+                f"known sets: {', '.join(known) or 'none'}"
             )
+        p = found
     data = yaml.safe_load(p.read_text())
     if not isinstance(data, dict) or not isinstance(data.get("scenarios"), list) or not data["scenarios"]:
         raise ScenarioError(f"{p}: expected a mapping with a non-empty 'scenarios' list")
@@ -210,6 +214,7 @@ async def run_episode(
     result = final.get("result") or {}
     row: dict[str, Any] = {
         "scenario": entry.scenario,
+        "pack": (final.get("scenario_pack") or "dev"),
         "seed": seed,
         "episode": eid,
         "run_dir": str(run_dir),

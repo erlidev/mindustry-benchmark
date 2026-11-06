@@ -1,0 +1,32 @@
+id: survival/frozen-forest-15
+title: Frozen Forest - survive 15 waves
+pack: dev
+map: serpulo/frozenForest
+mode: survival
+# The built-in map holds its wave countdown behind tutorial objectives and starts with 200 copper; the scenario sets a real wave
+# clock (first wave after 2 minutes, then one a minute) and a larger starting loadout.
+rules:
+  winWave: 15
+  waveTimer: true
+  initialWaveSpacing: 7200
+  waveSpacing: 3600
+  loadout: {copper: 1500, lead: 300}
+  fog: false
+  disableWorldProcessors: true  # tutorial logic on the map would otherwise reset the wave timer
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 108000
+  max_turns: 400
+  max_tool_calls: 4000
+scoring:
+  metric: waves_survived
+  target: 15
+knowledge_tools: true
+show_objectives: false  # the map's tutorial objectives are irrelevant here
+briefing: |
+  Survive 15 waves on Frozen Forest. Enemies (daggers, maces, crawlers) spawn in the far north-east and walk to your
+  core. You lose if your core is destroyed; you win when wave 15 is reached and no enemies are left. Your score is the
+  number of waves survived (max 15). Copper ore lies east of the core and lead south-west; mechanical drills plus conveyors
+  give income, and duos shoot copper or graphite ammo.

@@ -26,7 +26,7 @@ from . import manual, reference, render
 from .api_types import ApiError, ToolResult, cap_untrusted
 from .runlog import RunLog
 from .scenario import Scenario
-from .scoring import score_episode
+from .scoring import OutcomeTracker, needs_stats, objective_text, progress, score_episode
 from .tools import POST_FINISH_OK, PRE_JOIN_OK, TOOL_BY_NAME
 from .worker_client import WorkerClient, WorkerCrashed, WorkerError, WorkerTimeout
 
@@ -100,7 +100,9 @@ class Slot:
     total_calls: int = 0
     turn_started: float = 0.0
     deadline_hit: bool = False
-    mcp_versions: list[str] = field(default_factory=list)  # MCP revisions this slot's client used (docs/STATUS.md)
+    mcp_versions: list[str] = field(
+        default_factory=list
+    )  # MCP revisions this slot's client used (docs/STATUS.md)
     notices: list[str] = field(default_factory=list)
     # digest state (changes since the last turn)
     prev_items: dict[str, int] | None = None
@@ -151,8 +153,7 @@ class Episode:
         self.slots: list[Slot] = []
         self.finish_reason: str | None = None
         self.result: dict[str, Any] | None = None
-        self.game_over: dict[str, Any] | None = None
-        self.buildings_lost = 0
+        self.tracker = OutcomeTracker()
         self.t_created = clock()
         self.t_wall0 = time.time()
         self.t_started: float | None = None
@@ -185,7 +186,7 @@ class Episode:
                 self.worker_info = self.worker.start() or {}
                 sc = self.scenario
                 self.load_info = self.worker.load(
-                    sc.map, sc.mode, sc.rules or None, self.seed, sc.team_rules or None
+                    sc.map_file or sc.map, sc.mode, sc.rules or None, self.seed, sc.team_rules or None
                 )
                 for s in self.slots:
                     self.worker.call("add_player", {"slot": s.index, "team": s.team, "name": s.name})
@@ -427,7 +428,6 @@ class Episode:
             for s in self.slots:
                 s.turn_started = self.clock()
         sc = self.scenario
-        target = sc.scoring.target
         rules = self.load_info.get("rules", {})
         m = self.map_info
         cores = [c for c in m.get("cores", []) if c.get("team") == slot.team]
@@ -435,12 +435,7 @@ class Episode:
             "scenario": sc.id,
             "title": sc.title,
             "briefing": sc.briefing,
-            "objective": (
-                f"Survive {target} waves: win when the wave counter reaches {target} with no enemies left; "
-                f"lose when your core is destroyed. Score = waves survived (max {target})."
-                if sc.scoring.metric == "waves_survived"
-                else sc.scoring.metric
-            ),
+            "objective": objective_text(sc),
             "team": slot.team,
             "role": slot.role,
             "you": f"a builder unit (alpha) that starts at your core {cores[0]['x']},{cores[0]['y']}"
@@ -472,7 +467,7 @@ class Episode:
             },
             "budgets": self._budgets(),
             "enemy_team": rules.get("wave_team"),
-            "next": "Call get_status, find_ores near your core, build drills + conveyors + turrets, then wait(). api_manual() explains the rules.",
+            "next": "Call get_status, find_ores near your core, build, then wait(). api_manual() explains the rules.",
             "first_call": first,
         }
         if first:
@@ -482,12 +477,23 @@ class Episode:
         return cap_untrusted(d)
 
     def _score_so_far(self) -> dict[str, Any]:
-        from .scoring import survival_raw
-
-        won = bool(self.game_over and self.game_over.get("won"))
-        lost = bool(self.game_over and not self.game_over.get("won"))
-        raw = survival_raw(wave=self.wave, won=won, lost=lost, target=self.scenario.scoring.target)
-        return {"waves_survived": raw, "target": self.scenario.scoring.target}
+        """Provisional score for ``episode_status``: the same outcome computation as at the end, on the current state."""
+        stats = None
+        if self.worker is not None and needs_stats(self.scenario):
+            try:
+                stats = self.worker.call("score_stats")
+            except Exception:  # noqa: BLE001
+                stats = None
+        out = self.tracker.outcome(
+            self.scenario, wave=self.wave, core_hp=self.core_hp, tick=self.tick, stats=stats
+        )
+        if self.result is not None:
+            return {
+                "metric": self.scenario.scoring.metric,
+                "so_far": self.result["score"]["raw"],
+                "target": self.scenario.scoring.target,
+            }
+        return progress(self.scenario, out)
 
     def _left(self, slot: Slot) -> dict[str, int]:
         return {
@@ -982,12 +988,7 @@ class Episode:
         return applied, dropped
 
     def _absorb_events(self, events: list[dict[str, Any]]) -> None:
-        for e in events:
-            t = e.get("type")
-            if t == "building_destroyed":
-                self.buildings_lost += int(e.get("n", 1))
-            elif t == "game_over":
-                self.game_over = {"winner": e.get("winner"), "won": bool(e.get("won"))}
+        self.tracker.absorb(events)
 
     # ------------------------------------------------------------------ status digest
 
@@ -1188,24 +1189,23 @@ class Episode:
         self.finish_reason = reason
         self.phase = "finished"
         self.t_finished = self.clock()
-        outcome = {
-            "wave": self.wave,
-            "won": bool(self.game_over and self.game_over.get("won")),
-            "lost": bool(self.game_over and not self.game_over.get("won")),
-            "core_hp": self.core_hp,
-            "buildings_lost": self.buildings_lost,
-        }
+        wave, tick, stats, final_hash = self.wave, self.tick, None, None
         if self.worker is not None and reason != "engine_error":
             try:
                 obs = self.worker.observe()
-                outcome["wave"] = int(obs.get("wave", self.wave))
-                self.wave = outcome["wave"]
-                outcome["tick"] = int(obs.get("tick", self.tick))
+                wave = int(obs.get("wave", self.wave))
+                self.wave = wave
+                tick = int(obs.get("tick", self.tick))
+                if needs_stats(self.scenario):
+                    stats = self.worker.call("score_stats")
                 snap = self.worker.snapshot()
                 self.runlog.write_bytes("final.msav", snap["save"])
-                outcome["final_state_hash"] = obs.get("state_hash")
+                final_hash = obs.get("state_hash")
             except Exception as e:  # noqa: BLE001
                 log.warning("final snapshot failed: %s", e)
+        outcome = self.tracker.outcome(self.scenario, wave=wave, core_hp=self.core_hp, tick=tick, stats=stats)
+        if final_hash is not None:
+            outcome["final_state_hash"] = final_hash
         score = score_episode(self.scenario, outcome)
         attempted = sum(x.attempted for x in self.slots)
         invalid = sum(x.rejected + x.dropped for x in self.slots)
@@ -1223,12 +1223,14 @@ class Episode:
             "actions_per_game_minute": round(attempted / game_min, 2),
             "wall_clock_seconds": round(wall, 2),
             "forced_turns": self.forced_turns,
-            "output_tokens": self.output_tokens or None,  # harness-reported; None when no harness reported any
+            "output_tokens": self.output_tokens
+            or None,  # harness-reported; None when no harness reported any
             "input_tokens": self.input_tokens or None,
         }
         self.result = {
             "episode": self.id,
             "scenario": self.scenario.id,
+            "pack": self.scenario.pack,
             "seed": self.seed,
             "finish_reason": reason,
             "outcome": outcome,
@@ -1251,6 +1253,7 @@ class Episode:
             return {
                 "id": self.id,
                 "scenario": self.scenario.id,
+                "scenario_pack": self.scenario.pack,
                 "seed": self.seed,
                 "phase": self.phase,
                 "tick": self.tick,

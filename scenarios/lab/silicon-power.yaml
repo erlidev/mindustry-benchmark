@@ -1,0 +1,32 @@
+id: lab/silicon-power
+title: Lab - silicon with power
+pack: dev
+map: maps/lab-silicon.msav
+mode: survival
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 800, lead: 300}
+  fog: false
+  bannedBlocks: [unloader]
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 36000
+  max_turns: 200
+  max_tool_calls: 2500
+scoring:
+  metric: item_rate
+  items: [silicon]
+  window_minutes: 5
+  target: 90
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Produce silicon. A silicon smelter turns 1 coal + 2 sand into 1 silicon and needs power. The floor of this map is
+  sand-yielding darksand (a drill on plain floor mines sand), a coal ore field lies about 15 to 27 tiles east of the core,
+  and a small coal patch lies 6 tiles east of the core. Combustion generators burn coal for power. Your score is the
+  silicon delivered into your core per game minute over the last 5 minutes of the episode (10 game minutes in total).
+  You start with 800 copper and 300 lead and cannot mine either. There are no enemies.

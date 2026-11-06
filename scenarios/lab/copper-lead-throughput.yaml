@@ -1,0 +1,33 @@
+id: lab/copper-lead-throughput
+title: Lab - copper and lead throughput
+pack: dev
+map: maps/lab-copper-lead.msav
+mode: survival
+# No enemies. A copper field lies east of the core and a lead field west of it; everything has to be built from the loadout.
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 300}
+  fog: false
+  bannedBlocks: [unloader]  # deliveries are counted where items enter the core; an unloader loop would inflate them
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 36000
+  max_turns: 200
+  max_tool_calls: 2500
+scoring:
+  metric: item_rate
+  items: [copper, lead]
+  window_minutes: 5
+  target: 1000
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Build a mining economy. A copper ore field lies east of your core and a lead ore field lies west of it (both about
+  8 to 28 tiles away). Your score is how much copper plus lead flows into your core per game minute, measured over the
+  last 5 minutes of the episode (10 game minutes in total), so a fast start and a large, steady income both matter.
+  You start with 300 copper. Mechanical drills on ore plus conveyors into the core are the basic tools; a conveyor
+  carries about 5 items per second, a drill on 4 ore tiles about 0.37 items per second. There are no enemies.

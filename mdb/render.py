@@ -195,7 +195,11 @@ def r_wait(d: dict[str, Any]) -> str:
 def _score_line(sc: dict[str, Any] | None) -> str:
     if not sc:
         return ""
-    s = f"waves survived {sc.get('raw')}/{sc.get('target')}"
+    metric = sc.get("metric", "waves_survived")
+    if metric == "waves_survived":
+        s = f"waves survived {sc.get('raw')}/{sc.get('target')}"
+    else:
+        s = f"{metric} {sc.get('raw')}"
     if sc.get("normalized") is not None:
         s += f", normalized score {sc['normalized']:.3f}"
     return s
@@ -381,12 +385,18 @@ def r_get_briefing(d: dict[str, Any]) -> str:
 
 
 def r_episode_status(d: dict[str, Any]) -> str:
-    s = f"phase {d['phase']} | tick {d['tick']} turn {d['turn']} wave {d['wave']} | left {_kv(d['left'])} | waves survived so far {d['score']['waves_survived']}/{d['score']['target']}"
+    s = f"phase {d['phase']} | tick {d['tick']} turn {d['turn']} wave {d['wave']} | left {_kv(d['left'])} | {_so_far(d['score'])}"
     if d.get("finish_reason"):
         s += f" | FINISHED ({d['finish_reason']}): " + _score_line(d.get("result"))
     if d.get("hint"):
         s += f" | {d['hint']}"
     return s
+
+
+def _so_far(sc: dict[str, Any]) -> str:
+    unit = "waves survived so far" if sc.get("metric") == "waves_survived" else f"{sc.get('metric')} so far"
+    tgt = f"/{sc['target']}" if sc.get("metric") == "waves_survived" else ""
+    return f"{unit} {sc.get('so_far')}{tgt}"
 
 
 def r_server_info(d: dict[str, Any]) -> str:

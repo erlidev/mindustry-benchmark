@@ -1,0 +1,30 @@
+id: lab/power-grid
+title: Lab - power target
+pack: dev
+map: maps/lab-power.msav
+mode: survival
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 800, lead: 400}
+  fog: false
+  bannedBlocks: [unloader]
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 36000
+  max_turns: 200
+  max_tool_calls: 2500
+scoring:
+  metric: power_rate
+  window_minutes: 5
+  target: 900
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Generate as much power as you can. A large coal field lies east of your core (13 to 36 tiles away); copper and lead ore
+  lie west of it. Combustion generators burn coal (one coal lasts 2 seconds and gives 60 power units/s while burning).
+  Your score is the mean power produced per second over the last 5 minutes of the episode (10 game minutes in total).
+  You start with 800 copper and 400 lead. There are no enemies.

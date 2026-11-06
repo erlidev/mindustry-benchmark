@@ -1,0 +1,30 @@
+id: survival/craters-12
+title: Cratered Battleground - survive 12 waves
+pack: dev
+map: serpulo/crateredBattleground
+mode: survival
+rules:
+  winWave: 12
+  waveTimer: true
+  initialWaveSpacing: 5400
+  waveSpacing: 3000
+  loadout: {copper: 1500, lead: 300}
+  fog: false
+  disableWorldProcessors: true  # tutorial logic on the map would otherwise reset the wave timer
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 90000
+  max_turns: 400
+  max_tool_calls: 4000
+scoring:
+  metric: waves_survived
+  target: 12
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Survive 12 waves on the Cratered Battleground. Crawlers (which explode on contact), daggers and, later, flares come from the
+  far north-east. You lose if your core is destroyed; you win when wave 12 is reached and no enemies are left. Your score
+  is the number of waves survived (max 12). Mechanical drills on ore plus conveyors give income; duos can shoot ground
+  and air.

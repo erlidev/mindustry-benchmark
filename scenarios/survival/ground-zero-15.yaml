@@ -1,5 +1,6 @@
 id: survival/ground-zero-15
 title: Ground Zero - survive 15 waves
+pack: dev
 map: serpulo/groundZero
 mode: survival
 # The built-in map holds its wave timer behind tutorial objectives and starts with an empty loadout, so the
@@ -22,9 +23,6 @@ timing:
 scoring:
   metric: waves_survived
   target: 15
-  # raw metric of the baselines (mean over seeds 0-2); filled in by `mdb baseline` / docs/STATUS.md
-  idle_baseline: 1
-  reference: 15
 knowledge_tools: true
 show_objectives: false  # the map's tutorial objectives are irrelevant here
 briefing: |

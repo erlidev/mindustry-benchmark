@@ -1,6 +1,16 @@
-# Scenario set for `mdb run --scenario-set core-v1`. Each entry is a scenario id (scenarios/<id>.yaml), or
-# {scenario: <id>, overrides: {timing: {...}}}. Contains what exists today; more packs are added here.
+# Scenario set for `mdb run --scenario-set core-v1`: the public development pack (everything here is `pack: dev`; the private
+# pack, mounted with MDB_PRIVATE_SCENARIOS, has its own sets and is never committed). Each entry is a scenario id
+# (scenarios/<id>.yaml), or {scenario: <id>, overrides: {timing: {...}}}.
 id: core-v1
 title: Core public development set
 scenarios:
+  - lab/copper-lead-throughput
+  - lab/graphite-chain
+  - lab/silicon-power
+  - lab/power-grid
   - survival/ground-zero-15
+  - survival/frozen-forest-15
+  - survival/craters-12
+  - survival/stained-mountains-10
+  - attack/outpost
+  - attack/stronghold

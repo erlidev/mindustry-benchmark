@@ -264,6 +264,27 @@ def cmd_mcp_stdio(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------------------------- baselines
 
 
+def cmd_mapgen(args: argparse.Namespace) -> int:
+    """Regenerate the custom lab/attack maps (scenarios/maps/*.msav) with the Java generator (mdb.worker.mapgen.MapGen)."""
+    import subprocess
+
+    from .worker_client import ENGINE_ASSETS, ENGINE_JAR, WORKER_JAR, find_java
+
+    cmd = [
+        find_java(),
+        "-XX:+UseSerialGC",
+        "-Xmx512m",
+        "-cp",
+        os.pathsep.join([str(WORKER_JAR), str(ENGINE_JAR), str(ENGINE_ASSETS)]),
+        "mdb.worker.mapgen.MapGen",
+        "--out",
+        args.out,
+    ]
+    if args.only:
+        cmd += ["--only", args.only]
+    return subprocess.call(cmd)
+
+
 def cmd_baseline(args: argparse.Namespace) -> int:
     from .baselines import run_baseline_cli
 
@@ -327,16 +348,32 @@ def main(argv: list[str] | None = None) -> int:
     m.set_defaults(fn=cmd_mcp_stdio)
 
     b = sub.add_parser("baseline", help="run the idle or reference bot through the MCP endpoint, in-process")
-    b.add_argument("bot", choices=["idle", "reference"])
+    b.add_argument("bot", choices=["idle", "reference", "generate"])
     b.add_argument("--scenario", default="survival/ground-zero-15")
     b.add_argument("--seeds", default="0,1,2", help="comma-separated seeds")
+    b.add_argument("--set", help="generate: every scenario of this set (e.g. core-v1)")
+    b.add_argument("--scenarios", help="generate: comma-separated scenario ids")
+    b.add_argument("--bots", default="idle,reference", help="generate: which bots to run")
     b.add_argument("--max-episodes", type=int, default=1)
     b.set_defaults(fn=cmd_baseline)
 
+    mg = sub.add_parser(
+        "mapgen", help="regenerate the custom maps of the public pack (scenarios/maps/*.msav)"
+    )
+    mg.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "scenarios" / "maps"))
+    mg.add_argument("--only", help="one map name, e.g. lab-graphite")
+    mg.set_defaults(fn=cmd_mapgen)
+
     r = sub.add_parser("run", help="run a scenario set with the reference harness and write a results bundle")
-    r.add_argument("--scenario-set", required=True, help="scenarios/sets/<name>.yaml (e.g. core-v1) or a path")
-    r.add_argument("--model", required=True, help="model id from harness/models.yaml (or mock-idle / mock-builder)")
-    r.add_argument("--harness", default="reference", help="only 'reference' runs here (Systems track: docs/harness.md)")
+    r.add_argument(
+        "--scenario-set", required=True, help="scenarios/sets/<name>.yaml (e.g. core-v1) or a path"
+    )
+    r.add_argument(
+        "--model", required=True, help="model id from harness/models.yaml (or mock-idle / mock-builder)"
+    )
+    r.add_argument(
+        "--harness", default="reference", help="only 'reference' runs here (Systems track: docs/harness.md)"
+    )
     r.add_argument("--seeds", default="5", help="N = seeds 0..N-1 (default 5), or a comma list like 0,3,7")
     r.add_argument("--concurrency", type=int, default=1, help="concurrent episodes = worker JVMs (default 1)")
     r.add_argument("--results", default="results", help="results directory (default ./results)")
@@ -344,17 +381,27 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--models-file", help="model config file (default harness/models.yaml)")
     r.set_defaults(fn=lambda a: __import__("mdb.run", fromlist=["cmd_run"]).cmd_run(a))
 
-    rp = sub.add_parser("replay", help="re-simulate an episode from its action log and verify hashes and score")
+    rp = sub.add_parser(
+        "replay", help="re-simulate an episode from its action log and verify hashes and score"
+    )
     rp.add_argument("episode", help="episode id (under --runs) or a run directory")
-    rp.add_argument("--from-initial-save", action="store_true", help="start from initial.msav instead of re-loading the map")
+    rp.add_argument(
+        "--from-initial-save",
+        action="store_true",
+        help="start from initial.msav instead of re-loading the map",
+    )
     rp.set_defaults(fn=lambda a: __import__("mdb.replay", fromlist=["cmd_replay"]).cmd_replay(a))
 
     lb = sub.add_parser("leaderboard", help="aggregate results bundles: means, 95%% bootstrap CIs, margins, efficiency")
     lb.add_argument("bundles", nargs="+", help="results/<bundle> directories")
     lb.add_argument("--format", choices=["markdown", "json"], default="markdown")
     lb.add_argument("--out", help="also write leaderboard.md and leaderboard.json into this directory")
-    lb.add_argument("--include-errors", action="store_true", help="include episodes lost to provider/harness failures")
-    lb.set_defaults(fn=lambda a: __import__("mdb.leaderboard", fromlist=["cmd_leaderboard"]).cmd_leaderboard(a))
+    lb.add_argument(
+        "--include-errors", action="store_true", help="include episodes lost to provider/harness failures"
+    )
+    lb.set_defaults(
+        fn=lambda a: __import__("mdb.leaderboard", fromlist=["cmd_leaderboard"]).cmd_leaderboard(a)
+    )
 
     args = p.parse_args(argv)
     return args.fn(args)

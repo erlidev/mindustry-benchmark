@@ -1,0 +1,176 @@
+"""Public development pack: every scenario loads, baselines are fresh, scoring math, private-pack mounting, and (with the worker)
+that the scripted reference bots score and replay exactly on a lab and an attack scenario."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from mcp_helpers import service  # noqa: F401
+
+from mdb import scoring
+from mdb.baselines import play, scenario_fingerprint
+from mdb.refbots import REFERENCE_BOTS, reference_bot_for
+from mdb.replay import replay_episode
+from mdb.run import load_set
+from mdb.scenario import (
+    PRIVATE_ENV,
+    SCENARIO_DIR,
+    ScenarioError,
+    list_scenarios,
+    load_baselines,
+    load_scenario,
+)
+from mdb.worker_client import worker_built
+
+PACK = [e.scenario for e in load_set("core-v1").entries]
+
+
+def test_pack_composition():
+    assert len(PACK) == len(set(PACK))
+    fam = {p.split("/")[0] for p in PACK}
+    assert fam == {"lab", "survival", "attack"}
+    assert sum(p.startswith("lab/") for p in PACK) >= 4
+    assert sum(p.startswith("survival/") for p in PACK) >= 4
+    assert sum(p.startswith("attack/") for p in PACK) >= 2
+    assert set(PACK) == set(list_scenarios(SCENARIO_DIR))
+
+
+@pytest.mark.parametrize("sid", PACK)
+def test_scenario_loads_is_public_and_has_fresh_baselines(sid):
+    sc = load_scenario(sid, SCENARIO_DIR)
+    assert sc.pack == "dev" and sc.briefing and sc.title
+    if sc.map.endswith(".msav"):
+        assert Path(sc.map_file).is_file() and sc.map_sha256
+    if sc.mode == "attack":
+        assert sc.team_rules.get("crux", {}).get("buildAi") is True, (
+            "attack scenarios set the enemy's team rules explicitly"
+        )
+    b = load_baselines(SCENARIO_DIR)[sid]
+    assert b["fingerprint"] == scenario_fingerprint(sc), (
+        f"{sid}: scenario or map changed; run `mdb baseline generate --set core-v1`"
+    )
+    for kind in ("idle", "reference"):
+        assert len(b[kind]["seeds"]) >= 3 and len(b[kind]["raw"]) == len(b[kind]["seeds"])
+    assert sc.scoring.idle_baseline == b["idle"]["mean"] and sc.scoring.reference == b["reference"]["mean"]
+    assert sc.scoring.reference > sc.scoring.idle_baseline
+    assert sid in REFERENCE_BOTS
+
+
+def test_scoring_attack_orders_wins_above_partial_credit():
+    kw = {"max_ticks": 36000}
+    assert scoring.attack_raw(won=False, removed_fraction=0.9, ticks=36000, **kw) < scoring.attack_raw(
+        won=True, removed_fraction=1.0, ticks=36000, **kw
+    )
+    fast = scoring.attack_raw(won=True, removed_fraction=1.0, ticks=3000, **kw)
+    slow = scoring.attack_raw(won=True, removed_fraction=1.0, ticks=30000, **kw)
+    assert 1.0 <= slow < fast <= 2.0
+
+
+def test_production_window_uses_last_minutes_only():
+    # 10 game minutes, 60 items/min for the first 5 minutes, then 120/min
+    period, series = 60, []
+    total = 0
+    for i in range(601):
+        series.append(total)
+        total += 1 if i < 300 else 2
+    stats = {
+        "tick": 36000,
+        "tick0": 0,
+        "period": period,
+        "delivered": {"graphite": series},
+        "delivered_now": {"graphite": series[-1]},
+        "power": {"produced": [100.0] * 601, "needed": [30.0] * 601},
+    }
+    p = scoring.production_stats(stats, ("graphite",), 18000)
+    assert p["item_rate"] == pytest.approx(120.0, rel=0.01)
+    assert p["power_avg"] == 100.0 and p["power_surplus_avg"] == 70.0
+    assert p["window_ticks"] == 18000
+
+
+def test_normalize_unclamped_margin():
+    s = scoring.normalize(150.0, 0.0, 100.0)
+    assert s["normalized"] == 1.0 and s["superhuman_margin"] == pytest.approx(0.5)
+    assert scoring.normalize(-5.0, 0.0, 100.0)["normalized"] == 0.0
+
+
+def test_outcome_tracker_values_buildings_by_cost():
+    tr = scoring.OutcomeTracker()
+    tr.absorb(
+        [
+            {"type": "building_destroyed", "block": "duo", "n": 2},
+            {"type": "building_destroyed", "block": "copper-wall", "n": 3},
+            {"type": "built", "blocks": {"mechanical-drill": 4}},
+            {"type": "game_over", "winner": "crux", "won": False, "tick": 900},
+        ]
+    )
+    sc = load_scenario("survival/ground-zero-15", SCENARIO_DIR)
+    out = tr.outcome(sc, wave=5, core_hp=0.0, tick=900, stats=None)
+    assert out["buildings_lost"] == 5 and out["lost_value"] == 2 * 35 + 3 * 6 and out["built_value"] == 48
+    assert out["lost"] and not out["won"]
+    s = scoring.score_episode(sc, out)
+    assert s["tie_breaks"]["building_value_lost"] == 88 and s["raw"] == 3
+
+
+def test_private_pack_is_mounted_from_the_environment(tmp_path, monkeypatch):
+    priv = tmp_path / "private-pack"
+    (priv / "survival").mkdir(parents=True)
+    (priv / "maps").mkdir()
+    shutil.copy(SCENARIO_DIR / "maps" / "lab-graphite.msav", priv / "maps" / "secret.msav")
+    (priv / "survival" / "secret-1.yaml").write_text(
+        "id: survival/secret-1\nmap: maps/secret.msav\nbriefing: x\nscoring: {metric: waves_survived, target: 3}\nrules: {winWave: 3}\n"
+    )
+    (priv / "baselines.json").write_text(
+        json.dumps({"survival/secret-1": {"idle": {"mean": 1.0}, "reference": {"mean": 3.0}}})
+    )
+    with pytest.raises(ScenarioError):
+        load_scenario("survival/secret-1")  # not mounted yet
+    monkeypatch.setenv(PRIVATE_ENV, str(priv))
+    sc = load_scenario("survival/secret-1")
+    assert sc.pack == "private" and sc.scoring.reference == 3.0 and Path(sc.map_file).is_file()
+    assert "survival/secret-1" in list_scenarios() and "survival/secret-1" not in list_scenarios(SCENARIO_DIR)
+    assert load_scenario("lab/graphite-chain").pack == "dev"  # public ids still resolve
+    # a private pack ships its own reference bots next to its scenarios (bots.py with REFERENCE_BOTS)
+    (priv / "bots.py").write_text(
+        "async def bot(io):\n    return {}\n\nREFERENCE_BOTS = {'survival/secret-1': bot}\n"
+    )
+    assert reference_bot_for(sc).__name__ == "bot"
+
+
+@pytest.mark.parametrize("sid,minimum", [("lab/graphite-chain", 0.95), ("attack/outpost", 0.95)])
+@pytest.mark.skipif(not worker_built(), reason="worker not built")
+def test_reference_bot_scores_and_replays_exactly(service, sid, minimum):  # noqa: F811
+    sc = load_scenario(sid, SCENARIO_DIR)
+    idle = service.manager.create(sc, 1, extra_info={"bot": "idle"})
+    asyncio.run(play(service.agent_url, idle.slots[0].token, "idle"))
+    if not idle.finished:
+        idle.abort("bot_done")
+    assert idle.result["score"]["normalized"] == 0.0
+    ref = service.manager.create(sc, 1, extra_info={"bot": "reference"})
+    asyncio.run(play(service.agent_url, ref.slots[0].token, reference_bot_for(sc)))
+    if not ref.finished:
+        ref.abort("bot_done")
+    score = ref.result["score"]
+    assert score["normalized"] >= minimum, score
+    assert ref.result["efficiency"]["invalid_action_rate"] < 0.1
+    rep = replay_episode(ref.run_dir)
+    assert rep["match"], rep["failed"]
+
+
+@pytest.mark.skipif(not worker_built(), reason="worker not built")
+def test_mapgen_reproduces_the_checked_in_maps(tmp_path):
+    import argparse
+
+    from mdb.cli import cmd_mapgen
+    from mdb.worker_client import WorkerClient
+
+    assert cmd_mapgen(argparse.Namespace(out=str(tmp_path), only="attack-outpost")) == 0
+    hashes = []
+    with WorkerClient(tmp_path / "data") as w:
+        for f in (SCENARIO_DIR / "maps" / "attack-outpost.msav", tmp_path / "attack-outpost.msav"):
+            w.load(str(f), "attack", {"waves": False, "fog": False}, 0)
+            hashes.append(w.state_hash()["state_hash"])
+    assert hashes[0] == hashes[1], "regenerated map differs from the checked-in one"

@@ -1,0 +1,33 @@
+id: attack/stronghold
+title: Attack - assault on a fortified stronghold
+pack: dev
+map: maps/attack-stronghold.msav
+mode: attack
+rules:
+  waves: false
+  waveTimer: false
+  winWave: 0
+  loadout: {copper: 1500, lead: 300, graphite: 500}
+  fog: false
+  enemyCoreBuildRadius: 160  # world units: you may build closer than the default 50 tiles, but not within 20 tiles of an enemy core
+team_rules:
+  crux: {buildAi: true, rtsAi: true, infiniteResources: true}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 54000
+  max_turns: 250
+  max_tool_calls: 3000
+scoring:
+  metric: attack
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Destroy the enemy core (team crux, a foundation core with more health than yours) at the east end of the map, about 72
+  tiles from yours. The base has eight duos (about 20 tiles range), four hails (about 29 tiles range) and two wall lines.
+  The enemy has unlimited resources: its turrets never run out of ammo and it rebuilds what you destroy.
+  You win when no enemy core is left; a win scores 1 plus the fraction of the time limit you had left, anything else scores
+  the fraction of the enemy core's health you removed. You may not build within 20 tiles of an enemy core. You lose if your core is destroyed. You start with copper, lead and
+  500 graphite, and copper and lead ore lie beside your core. Your builder can carry items from your core to a turret within
+  ~27 tiles of it.

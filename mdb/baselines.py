@@ -1,4 +1,5 @@
-"""Scripted baselines that play through the same tools as an LLM: the idle agent and the ground-zero reference bot.
+"""Scripted baselines that play through the same tools as an LLM: the idle agent and the ground-zero reference bot
+(the other scenarios' reference bots are in ``mdb/refbots.py``; ``mdb baseline generate`` writes ``baselines.json``).
 
 Both bots talk to a :class:`BotIO`, so they run over the real MCP endpoint (``McpIO``, used by ``mdb baseline`` and
 the integration tests) or straight against the game API (``DirectIO``, fast unit tests).
@@ -177,7 +178,8 @@ async def reference_bot(io: BotIO, max_turns: int = 10_000) -> dict[str, Any]:
 # ---------------------------------------------------------------------------------------------- runner
 
 
-async def play(url: str, token: str, bot: str) -> dict[str, Any]:
+async def play(url: str, token: str, bot: Any) -> dict[str, Any]:
+    """Run ``bot`` (``"idle"`` or an async function ``bot(io)``) against an MCP endpoint."""
     import httpx2
     from mcp import Client
     from mcp.client.streamable_http import streamable_http_client
@@ -185,7 +187,43 @@ async def play(url: str, token: str, bot: str) -> dict[str, Any]:
     http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=httpx2.Timeout(600))
     async with Client(streamable_http_client(url, http_client=http)) as client:
         io = McpIO(client)
-        return await (idle_bot(io) if bot == "idle" else reference_bot(io))
+        if bot == "idle":
+            return await idle_bot(io)
+        return await (reference_bot if bot == "reference" else bot)(io)
+
+
+def run_scenario_bot(mgr: Any, svc: Any, scenario: Any, seed: int, kind: str) -> Any:
+    """One episode of the idle or reference bot through the real MCP endpoint; returns the finished episode."""
+    if kind == "idle":
+        bot: Any = "idle"
+    else:
+        from .refbots import reference_bot_for
+
+        bot = reference_bot_for(scenario)
+    ep = mgr.create(scenario, seed, extra_info={"bot": kind})
+    asyncio.run(play(svc.agent_url, ep.slots[0].token, bot))
+    if not ep.finished:
+        ep.abort("bot_done")
+    return ep
+
+
+def _sha(*parts: bytes) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(p)
+    return h.hexdigest()[:16]
+
+
+def scenario_fingerprint(scenario: Any) -> str:
+    """Hash of the scenario file and its map: a baseline is stale when this changes."""
+    from pathlib import Path
+
+    parts = [Path(scenario.path).read_bytes()] if scenario.path else [b""]
+    if scenario.map_file:
+        parts.append(Path(scenario.map_file).read_bytes())
+    return _sha(*parts)
 
 
 def run_baseline_cli(args: Any) -> int:
@@ -193,6 +231,8 @@ def run_baseline_cli(args: Any) -> int:
     from .scenario import load_scenario
     from .server import Service
 
+    if args.bot == "generate":
+        return generate_baselines(args)
     seeds = [int(s) for s in str(args.seeds).split(",") if s != ""]
     mgr = EpisodeManager(args.runs, max_active=max(1, args.max_episodes))
     svc = Service(mgr, port=_free_port(), operator_port=_free_port())
@@ -201,25 +241,81 @@ def run_baseline_cli(args: Any) -> int:
     raws: list[float] = []
     try:
         for seed in seeds:
-            ep = mgr.create(scenario, seed, extra_info={"bot": args.bot})
-            asyncio.run(play(svc.agent_url, ep.slots[0].token, args.bot))
-            if not ep.finished:
-                ep.abort("bot_done")
+            ep = run_scenario_bot(mgr, svc, scenario, seed, args.bot)
             res = ep.result or {}
             sc = res.get("score", {})
             raws.append(sc.get("raw", 0))
             print(
-                f"{args.bot} seed {seed}: waves_survived {sc.get('raw')}/{sc.get('target')} reason {res.get('finish_reason')} "
+                f"{args.bot} seed {seed}: {sc.get('metric')} {sc.get('raw')} (target {sc.get('target')}) "
+                f"normalized {sc.get('normalized')} reason {res.get('finish_reason')} "
                 f"turns {res.get('efficiency', {}).get('turns')} ticks {res.get('efficiency', {}).get('game_ticks')} "
-                f"wall {res.get('efficiency', {}).get('wall_clock_seconds')}s core_hp {res.get('outcome', {}).get('core_hp')} -> {ep.run_dir}"
+                f"wall {res.get('efficiency', {}).get('wall_clock_seconds')}s "
+                f"ties {json.dumps(sc.get('tie_breaks'))} -> {ep.run_dir}"
             )
             sys.stdout.flush()
     finally:
         svc.stop()
     if raws:
-        print(
-            f"{args.bot} mean waves_survived {statistics.mean(raws):.2f} over seeds {seeds}: {json.dumps(raws)}"
-        )
+        print(f"{args.bot} mean {statistics.mean(raws):.3f} over seeds {seeds}: {json.dumps(raws)}")
+    return 0
+
+
+def generate_baselines(args: Any) -> int:
+    """Run the idle and reference bots over seeds for each scenario and merge the means into the scenario root's
+    ``baselines.json`` (never hand-typed; includes a fingerprint so a changed scenario or map is flagged as stale)."""
+    import time
+    from pathlib import Path
+
+    from .manager import EpisodeManager
+    from .run import load_set
+    from .scenario import BASELINES_FILE, load_baselines, load_scenario
+    from .server import Service
+
+    ids: list[str] = []
+    if args.set:
+        ids += [e.scenario for e in load_set(args.set).entries]
+    if args.scenarios:
+        ids += [x for x in str(args.scenarios).split(",") if x]
+    if not ids:
+        print("give --set or --scenarios", file=sys.stderr)
+        return 2
+    seeds = [int(s) for s in str(args.seeds).split(",") if s != ""]
+    bots = [b for b in str(args.bots).split(",") if b]
+    mgr = EpisodeManager(args.runs, max_active=max(1, args.max_episodes))
+    svc = Service(mgr, port=_free_port(), operator_port=_free_port())
+    svc.start_in_thread()
+    try:
+        for sid in dict.fromkeys(ids):
+            scenario = load_scenario(sid)
+            root = Path(scenario.path).parents[sid.count("/")]
+            table = load_baselines(root)
+            entry: dict[str, Any] = {}
+            for kind in bots:
+                raws, eps = [], []
+                for seed in seeds:
+                    ep = run_scenario_bot(mgr, svc, scenario, seed, kind)
+                    sc = (ep.result or {}).get("score", {})
+                    raws.append(sc.get("raw", 0))
+                    eps.append(ep.id)
+                    print(f"{sid} {kind} seed {seed}: raw {sc.get('raw')}")
+                    sys.stdout.flush()
+                entry[kind] = {
+                    "seeds": seeds,
+                    "raw": raws,
+                    "mean": round(statistics.mean(raws), 4),
+                    "episodes": eps,
+                }
+            old = table.get(sid, {})
+            old.update(entry)
+            old["fingerprint"] = scenario_fingerprint(scenario)
+            old["generated"] = time.strftime("%Y-%m-%d")
+            table[sid] = old
+            (root / BASELINES_FILE).write_text(json.dumps(dict(sorted(table.items())), indent=1) + "\n")
+            print(
+                f"{sid}: idle {old.get('idle', {}).get('mean')} reference {old.get('reference', {}).get('mean')} -> {root / BASELINES_FILE}"
+            )
+    finally:
+        svc.stop()
     return 0
 
 

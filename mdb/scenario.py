@@ -8,6 +8,9 @@ types; the ``rules`` block is validated against the v160.7 ``Rules`` schema by t
 from __future__ import annotations
 
 import difflib
+import hashlib
+import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,9 +19,17 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENARIO_DIR = REPO_ROOT / "scenarios"
+# Environment variable naming extra scenario roots (os.pathsep separated) that are mounted at run time and never
+# committed: the private pack (spec "Fairness": contamination). Same layout as scenarios/ (<family>/<name>.yaml,
+# maps/, sets/, baselines.json). Ids must be unique across roots; the public root wins on a clash.
+PRIVATE_ENV = "MDB_PRIVATE_SCENARIOS"
 
 MODES = ("survival", "attack", "pvp", "sandbox")
-METRICS = ("waves_survived",)
+# waves_survived: survival; attack: win + speed, partial credit = enemy core health removed; item_rate: items delivered
+# to the cores per game minute over the last window; power_rate: mean power produced over the last window.
+METRICS = ("waves_survived", "attack", "item_rate", "power_rate")
+PACKS = ("dev", "private")
+BASELINES_FILE = "baselines.json"
 
 
 class ScenarioError(ValueError):
@@ -53,9 +64,15 @@ class SlotSpec:
 @dataclass(frozen=True)
 class Scoring:
     metric: str = "waves_survived"
-    target: int = 15
-    idle_baseline: float | None = None  # raw metric of the idle agent (fill in after running the baselines)
-    reference: float | None = None  # raw metric of the scripted reference bot
+    target: int = (
+        15  # waves for survival; informational target rate (items or power per minute/second) for production
+    )
+    items: tuple[str, ...] = ()  # item_rate: the items whose deliveries are summed
+    window_minutes: float = 5.0  # item_rate / power_rate: the last N game minutes before the episode ends
+    # raw metric of the idle agent and of the scripted reference bot. Written by `mdb baseline generate` into the
+    # root's baselines.json (not hand-typed); the YAML may override them for experiments.
+    idle_baseline: float | None = None
+    reference: float | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +89,9 @@ class Scenario:
     scoring: Scoring = field(default_factory=Scoring)
     knowledge_tools: bool = True
     show_objectives: bool = True  # map-maker objectives (tutorial text) in the status digest
+    pack: str = "dev"  # "dev": the public development pack; "private": the operator's private pack
+    map_file: str = ""  # absolute path of a custom .msav (map: maps/<name>.msav), resolved at load
+    map_sha256: str = ""
     path: str = ""
 
     def to_json(self) -> dict[str, Any]:
@@ -127,6 +147,9 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
             "scoring",
             "knowledge_tools",
             "show_objectives",
+            "pack",
+            "map_file",
+            "map_sha256",
         },
     )
     for req in ("id", "map"):
@@ -216,27 +239,48 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
     sc = data.get("scoring") or {}
     if not isinstance(sc, dict):
         raise ScenarioError("scenario.scoring: expected a mapping")
-    _check_keys("scenario.scoring", sc, {"metric", "target", "idle_baseline", "reference"})
+    _check_keys(
+        "scenario.scoring",
+        sc,
+        {"metric", "target", "items", "window_minutes", "idle_baseline", "reference"},
+    )
     metric = sc.get("metric", "waves_survived")
     if metric not in METRICS:
         raise ScenarioError(
             f"scenario.scoring.metric: '{metric}' is not implemented; use one of {', '.join(METRICS)}"
         )
-    target = _num("scoring.target", sc.get("target", rules.get("winWave", 15)), 1, 10_000)
+    default_target = rules.get("winWave", 15) if metric == "waves_survived" else 0
+    target = _num("scoring.target", sc.get("target", default_target), 0, 1e9, integer=False)
+    target = int(target) if float(target).is_integer() else target
+    items = sc.get("items", [])
+    if isinstance(items, str):
+        items = [items]
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        raise ScenarioError("scenario.scoring.items: expected a list of item names")
+    if metric == "item_rate" and not items:
+        raise ScenarioError("scenario.scoring.items: item_rate needs at least one item (e.g. [copper])")
     idle = sc.get("idle_baseline")
     ref = sc.get("reference")
+    pack = data.get("pack", "dev")
+    if pack not in PACKS:
+        raise ScenarioError(f"scenario.pack: '{pack}' is not one of {', '.join(PACKS)}")
     scoring = Scoring(
         metric=metric,
         target=target,
+        items=tuple(items),
+        window_minutes=_num("scoring.window_minutes", sc.get("window_minutes", 5.0), 0.5, 600, integer=False),
         idle_baseline=None if idle is None else _num("scoring.idle_baseline", idle, 0, 1e9, integer=False),
         reference=None if ref is None else _num("scoring.reference", ref, 0, 1e9, integer=False),
     )
 
+    map_name = data["map"]
+    if not map_name.endswith(".msav"):
+        map_name = map_name.split("/")[
+            -1
+        ]  # "serpulo/groundZero" -> "groundZero"; custom maps keep "maps/<name>.msav"
     return Scenario(
         id=data["id"],
-        map=data["map"].split("/")[
-            -1
-        ],  # "serpulo/groundZero" -> "groundZero"; paths ending .msav keep their name
+        map=map_name,
         mode=mode,
         title=str(data.get("title", "")),
         briefing=str(data.get("briefing", "")).strip(),
@@ -247,34 +291,99 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         scoring=scoring,
         knowledge_tools=bool(data.get("knowledge_tools", True)),
         show_objectives=bool(data.get("show_objectives", True)),
+        pack=pack,
+        map_file=str(data.get("map_file", "")),
+        map_sha256=str(data.get("map_sha256", "")),
         path=path,
     )
 
 
+def scenario_roots(root: Path | None = None) -> list[tuple[Path, str]]:
+    """``[(root, pack)]``: the given root alone, or the public ``scenarios/`` plus every ``$MDB_PRIVATE_SCENARIOS`` root."""
+    if root is not None:
+        return [(root, "dev")]
+    roots = [(SCENARIO_DIR, "dev")]
+    for p in os.environ.get(PRIVATE_ENV, "").split(os.pathsep):
+        if p.strip():
+            roots.append((Path(p.strip()).expanduser(), "private"))
+    return roots
+
+
 def list_scenarios(root: Path | None = None) -> list[str]:
-    root = root or SCENARIO_DIR
-    # scenarios/sets/ holds scenario-set lists (see mdb/run.py), not scenarios
-    return sorted(
-        str(p.relative_to(root).with_suffix(""))
-        for p in root.glob("**/*.yaml")
-        if p.relative_to(root).parts[0] != "sets"
-    )
+    out: list[str] = []
+    for r, _pack in scenario_roots(root):
+        # sets/ holds scenario-set lists (see mdb/run.py), not scenarios
+        out += [
+            str(p.relative_to(r).with_suffix(""))
+            for p in r.glob("**/*.yaml")
+            if p.relative_to(r).parts[0] not in ("sets", "maps")
+        ]
+    return sorted(set(out))
+
+
+def load_baselines(root: Path) -> dict[str, Any]:
+    f = root / BASELINES_FILE
+    if not f.is_file():
+        return {}
+    try:
+        return json.loads(f.read_text())
+    except json.JSONDecodeError as e:
+        raise ScenarioError(f"{f}: invalid JSON: {e}") from e
+
+
+def _find(ref: str | Path, root: Path | None) -> tuple[Path, Path, str] | None:
+    """(yaml path, root it belongs to, pack) for a scenario id or a file path."""
+    p = Path(ref)
+    if p.suffix in (".yaml", ".yml") and p.is_file():
+        for r, pack in scenario_roots(root):
+            try:
+                p.resolve().relative_to(r.resolve())
+                return p, r, pack
+            except ValueError:
+                continue
+        return p, p.parent.parent, "dev"
+    for r, pack in scenario_roots(root):
+        q = r / f"{ref}.yaml"
+        if q.is_file():
+            return q, r, pack
+    return None
 
 
 def load_scenario(ref: str | Path, root: Path | None = None) -> Scenario:
-    """Load by id (``survival/ground-zero-15``) from ``scenarios/`` or by file path."""
-    root = root or SCENARIO_DIR
-    p = Path(ref)
-    if not (p.suffix in (".yaml", ".yml") and p.is_file()):
-        p = root / f"{ref}.yaml"
-        if not p.is_file():
-            near = difflib.get_close_matches(str(ref), list_scenarios(root), n=3)
-            raise ScenarioError(
-                f"scenario '{ref}' not found under {root}"
-                + (f"; did you mean {', '.join(near)}?" if near else "")
-            )
+    """Load by id (``survival/ground-zero-15``) from ``scenarios/`` (then the private roots) or by file path.
+
+    Baselines come from the root's ``baselines.json`` unless the YAML sets them; a custom map (``map: maps/x.msav``)
+    is resolved against the root and hashed.
+    """
+    found = _find(ref, root)
+    if found is None:
+        known = list_scenarios(root)
+        near = difflib.get_close_matches(str(ref), known, n=3)
+        raise ScenarioError(
+            f"scenario '{ref}' not found under {', '.join(str(r) for r, _ in scenario_roots(root))}"
+            + (f"; did you mean {', '.join(near)}?" if near else "")
+        )
+    p, base, pack = found
     try:
         data = yaml.safe_load(p.read_text())
     except yaml.YAMLError as e:
         raise ScenarioError(f"{p}: invalid YAML: {e}") from e
+    if isinstance(data, dict):
+        data.setdefault("pack", pack)
+        if isinstance(data.get("map"), str) and data["map"].endswith(".msav"):
+            mf = (base / data["map"]).resolve()
+            if not mf.is_file():
+                raise ScenarioError(
+                    f"{p}: map file {data['map']} not found under {base} (generate maps with `mdb mapgen`)"
+                )
+            data["map_file"] = str(mf)
+            data["map_sha256"] = hashlib.sha256(mf.read_bytes()).hexdigest()
+        sc = data.setdefault("scoring", {}) or {}
+        if isinstance(sc, dict) and isinstance(data.get("id"), str):
+            b = load_baselines(base).get(data["id"]) or {}
+            if "idle_baseline" not in sc and b.get("idle"):
+                sc["idle_baseline"] = b["idle"]["mean"]
+            if "reference" not in sc and b.get("reference"):
+                sc["reference"] = b["reference"]["mean"]
+            data["scoring"] = sc
     return parse_scenario(data, str(p))

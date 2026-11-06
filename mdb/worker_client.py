@@ -25,7 +25,9 @@ worker_log = logging.getLogger("mdb.worker.stderr")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENGINE_DIST = REPO_ROOT / "engine" / "dist"
-WORKER_JAR = REPO_ROOT / "worker" / "build" / "libs" / "mdb-worker.jar"
+WORKER_JAR = Path(
+    os.environ.get("MDB_WORKER_JAR") or REPO_ROOT / "worker" / "build" / "libs" / "mdb-worker.jar"
+)
 ENGINE_JAR = ENGINE_DIST / "mindustry-server.jar"
 ENGINE_ASSETS = ENGINE_DIST / "assets"
 LOCAL_JDK = REPO_ROOT / ".tools" / "jdk-17"

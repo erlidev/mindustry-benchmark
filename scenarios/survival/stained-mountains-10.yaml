@@ -1,0 +1,30 @@
+id: survival/stained-mountains-10
+title: Stained Mountains - survive 10 waves
+pack: dev
+map: serpulo/stainedMountains
+mode: survival
+rules:
+  winWave: 10
+  waveTimer: true
+  initialWaveSpacing: 7200
+  waveSpacing: 3600
+  loadout: {copper: 1500, lead: 300}
+  fog: false
+  disableWorldProcessors: true  # tutorial logic on the map would otherwise reset the wave timer
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 72000
+  max_turns: 300
+  max_tool_calls: 4000
+scoring:
+  metric: waves_survived
+  target: 10
+knowledge_tools: true
+show_objectives: false
+briefing: |
+  Survive 10 waves on Stained Mountains, a harder map. Daggers, crawlers and flying flares come from the far north; later
+  waves bring many more of them and some legged units. You lose if your core is destroyed; you win when wave 10 is
+  reached and no enemies are left. Your score is the number of waves survived (max 10). Duos shoot ground and air;
+  scatters (copper, lead) are anti-air only.

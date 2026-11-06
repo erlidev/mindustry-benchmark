@@ -103,7 +103,7 @@ def test_summary_groups_by_scenario_and_model_with_margin_and_efficiency(tmp_pat
 
 def test_scenario_sets_and_seed_specs():
     s = load_set("core-v1")
-    assert s.id == "core-v1" and s.entries[0].scenario == "survival/ground-zero-15"
+    assert s.id == "core-v1" and "survival/ground-zero-15" in [e.scenario for e in s.entries]
     assert "sets/core-v1" not in list_scenarios()
     assert parse_seeds("5") == [0, 1, 2, 3, 4] and parse_seeds("0,3,7") == [0, 3, 7]
     with pytest.raises(ScenarioError, match="known sets"):

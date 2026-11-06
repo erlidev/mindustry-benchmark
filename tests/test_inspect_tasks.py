@@ -21,7 +21,7 @@ from mcp_helpers import free_port  # noqa: E402
 
 from mdb import inspect_tasks as it  # noqa: E402
 from mdb.manager import EpisodeManager  # noqa: E402
-from mdb.run import SetEntry  # noqa: E402
+from mdb.run import SetEntry, load_set  # noqa: E402
 from mdb.server import Service  # noqa: E402
 
 
@@ -38,9 +38,9 @@ def svc(monkeypatch):
 
 def test_task_construction():
     t = it.mdb_set(scenario_set="core-v1", seeds=3, agent="claude_code")
-    assert t.name == "core-v1" and len(t.dataset) == 3
+    assert t.name == "core-v1" and len(t.dataset) == 3 * len(load_set("core-v1").entries)
     s = t.dataset[0]
-    assert s.metadata["scenario"] == "survival/ground-zero-15" and s.metadata["seed"] == 0
+    assert s.metadata["scenario"] == load_set("core-v1").entries[0].scenario and s.metadata["seed"] == 0
     assert "mindustry" in s.input and "untrusted_text" in s.input and "PAUSED" in s.input
     assert t.sandbox and t.sandbox.type == "docker" and t.sandbox.config.endswith("docker/compose.yaml")
     one = it.mdb_scenario(scenario="survival/ground-zero-15", seeds="2,5", agent="codex_cli")

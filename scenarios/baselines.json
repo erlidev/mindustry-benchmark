@@ -1,0 +1,402 @@
+{
+ "attack/outpost": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "outpost-s0-1105-183441-f719",
+    "outpost-s1-1105-183442-8d3b",
+    "outpost-s2-1105-183443-c4e2"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1.9495,
+    1.9495,
+    1.9495
+   ],
+   "mean": 1.9495,
+   "episodes": [
+    "outpost-s0-1105-183445-607a",
+    "outpost-s1-1105-183446-1733",
+    "outpost-s2-1105-183447-dcf5"
+   ]
+  },
+  "fingerprint": "f7836d6a4866b1e1",
+  "generated": "2026-11-05"
+ },
+ "attack/stronghold": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "stronghold-s0-1105-183448-2578",
+    "stronghold-s1-1105-183449-e8ba",
+    "stronghold-s2-1105-183451-05ba"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1.9496,
+    1.9496,
+    1.9496
+   ],
+   "mean": 1.9496,
+   "episodes": [
+    "stronghold-s0-1105-183452-8b70",
+    "stronghold-s1-1105-183453-810d",
+    "stronghold-s2-1105-183454-58fa"
+   ]
+  },
+  "fingerprint": "0f76c10819ecddcb",
+  "generated": "2026-11-05"
+ },
+ "lab/copper-lead-throughput": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "copper-lead-throughput-s0-1105-182807-3f7e",
+    "copper-lead-throughput-s1-1105-182808-0c8d",
+    "copper-lead-throughput-s2-1105-182809-e099"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1053.4,
+    1053.4,
+    1053.4
+   ],
+   "mean": 1053.4,
+   "episodes": [
+    "copper-lead-throughput-s0-1105-182810-78e1",
+    "copper-lead-throughput-s1-1105-182812-0b2c",
+    "copper-lead-throughput-s2-1105-182813-39c5"
+   ]
+  },
+  "fingerprint": "3f68484ea136a177",
+  "generated": "2026-11-05"
+ },
+ "lab/graphite-chain": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "graphite-chain-s0-1105-182815-c7b6",
+    "graphite-chain-s1-1105-182816-8f65",
+    "graphite-chain-s2-1105-182817-1462"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    120.0,
+    120.0,
+    120.0
+   ],
+   "mean": 120.0,
+   "episodes": [
+    "graphite-chain-s0-1105-182819-38b4",
+    "graphite-chain-s1-1105-182820-fc31",
+    "graphite-chain-s2-1105-182821-f0c9"
+   ]
+  },
+  "fingerprint": "be6eb212eba5c3c7",
+  "generated": "2026-11-05"
+ },
+ "lab/power-grid": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "power-grid-s0-1105-182830-a9e9",
+    "power-grid-s1-1105-182831-b071",
+    "power-grid-s2-1105-182833-4981"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    897.209,
+    897.209,
+    897.209
+   ],
+   "mean": 897.209,
+   "episodes": [
+    "power-grid-s0-1105-182834-eb9d",
+    "power-grid-s1-1105-182836-5346",
+    "power-grid-s2-1105-182839-393c"
+   ]
+  },
+  "fingerprint": "9d64446d123f8110",
+  "generated": "2026-11-05"
+ },
+ "lab/silicon-power": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "silicon-power-s0-1105-182823-08d1",
+    "silicon-power-s1-1105-182824-f366",
+    "silicon-power-s2-1105-182825-fe6d"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    90.0,
+    90.0,
+    90.0
+   ],
+   "mean": 90.0,
+   "episodes": [
+    "silicon-power-s0-1105-182826-3c55",
+    "silicon-power-s1-1105-182827-7c7c",
+    "silicon-power-s2-1105-182829-4743"
+   ]
+  },
+  "fingerprint": "22b4d32403b163b5",
+  "generated": "2026-11-05"
+ },
+ "survival/craters-12": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    4,
+    6,
+    5
+   ],
+   "mean": 5,
+   "episodes": [
+    "craters-12-s0-1105-182912-b59c",
+    "craters-12-s1-1105-182913-7ff3",
+    "craters-12-s2-1105-182915-7f69"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    10,
+    8,
+    12
+   ],
+   "mean": 10,
+   "episodes": [
+    "craters-12-s0-1105-182916-b85d",
+    "craters-12-s1-1105-182919-56e8",
+    "craters-12-s2-1105-182921-0360"
+   ]
+  },
+  "fingerprint": "12e0d8b49edff16f",
+  "generated": "2026-11-05"
+ },
+ "survival/frozen-forest-15": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1,
+    1,
+    1
+   ],
+   "mean": 1,
+   "episodes": [
+    "frozen-forest-15-s0-1105-182857-63fc",
+    "frozen-forest-15-s1-1105-182859-4c96",
+    "frozen-forest-15-s2-1105-182900-c287"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    13,
+    13,
+    13
+   ],
+   "mean": 13,
+   "episodes": [
+    "frozen-forest-15-s0-1105-182901-f06d",
+    "frozen-forest-15-s1-1105-182905-db7e",
+    "frozen-forest-15-s2-1105-182908-b24b"
+   ]
+  },
+  "fingerprint": "054908a8521143fd",
+  "generated": "2026-11-05"
+ },
+ "survival/ground-zero-15": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1,
+    1,
+    1
+   ],
+   "mean": 1,
+   "episodes": [
+    "ground-zero-15-s0-1105-182841-b063",
+    "ground-zero-15-s1-1105-182843-25e6",
+    "ground-zero-15-s2-1105-182844-bf85"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    15,
+    15,
+    15
+   ],
+   "mean": 15,
+   "episodes": [
+    "ground-zero-15-s0-1105-182845-4c99",
+    "ground-zero-15-s1-1105-182849-963a",
+    "ground-zero-15-s2-1105-182853-ebea"
+   ]
+  },
+  "fingerprint": "1e319a9be16a9f7c",
+  "generated": "2026-11-05"
+ },
+ "survival/stained-mountains-10": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1,
+    1,
+    1
+   ],
+   "mean": 1,
+   "episodes": [
+    "stained-mountains-10-s0-1105-182924-6711",
+    "stained-mountains-10-s1-1105-182925-c209",
+    "stained-mountains-10-s2-1105-182926-6f77"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    8,
+    8,
+    8
+   ],
+   "mean": 8,
+   "episodes": [
+    "stained-mountains-10-s0-1105-182928-ca7c",
+    "stained-mountains-10-s1-1105-182931-e93a",
+    "stained-mountains-10-s2-1105-182934-eef7"
+   ]
+  },
+  "fingerprint": "9f1d6b1aef1071d8",
+  "generated": "2026-11-05"
+ }
+}
