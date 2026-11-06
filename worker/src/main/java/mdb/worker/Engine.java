@@ -229,9 +229,9 @@ public class Engine{
         }
         this.modeName = mode.name();
         this.seed = seed;
+        ScoreStats.reset();
         Log.info("Loaded map '@' (@x@) mode @", map.name(), world.width(), world.height(), mode);
     }
-        ScoreStats.reset();
 
     /**
      * Brings JVM-global state to what a fresh JVM has before a world is created (so that a load or restore in a
@@ -295,9 +295,9 @@ public class Engine{
             for(long i = 0; i < maxTicks; i++){
                 if(beforeTick != null) beforeTick.run();
                 app.frame();
+                ScoreStats.afterTick();
                 r.ticks++;
                 String why = until.check(r.events);
-                ScoreStats.afterTick();
                 if(why != null){
                     r.reason = why;
                     break;
@@ -406,9 +406,9 @@ public class Engine{
             if(extras.has("seed")) seed = Long.parseLong(extras.get("seed").asString());
             SnapshotExtras.apply(extras);
         }
+        ScoreStats.reset();
     }
 
-        ScoreStats.reset();
     public void shutdown(){
         try{
             app.shutdown();
