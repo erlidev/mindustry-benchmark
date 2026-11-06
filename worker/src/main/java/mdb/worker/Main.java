@@ -17,13 +17,14 @@ public class Main{
         System.setOut(System.err);
 
         String dataDir = null;
-        boolean campaign = false;
+        boolean campaign = false, renderWorker = false;
         Log.LogLevel level = Log.LogLevel.info;
         for(int i = 0; i < args.length; i++){
             switch(args[i]){
                 case "--data-dir" -> dataDir = args[++i];
                 case "--log-level" -> level = Log.LogLevel.valueOf(args[++i]);
                 case "--campaign" -> campaign = true;
+                case "--render" -> renderWorker = true; // screenshot worker: answers `render` (mdb.worker.render)
                 default -> usage("unknown argument " + args[i]);
             }
         }
@@ -50,6 +51,7 @@ public class Main{
         CoreMethods.register(rpc, engine);
         GameplayMethods.register(rpc, engine);
         ContentMethods.register(rpc, engine);
+        mdb.worker.render.RenderMethods.register(rpc, engine, renderWorker);
         if(Boolean.getBoolean("mdb.debug.rpc")) DebugMethods.register(rpc, engine); // TEST-ONLY, never set by the game API
         // Other modules register their methods here, e.g. PlayerMethods.register(rpc, engine);
 
@@ -64,7 +66,7 @@ public class Main{
 
     private static void usage(String msg){
         System.err.println(msg);
-        System.err.println("usage: mdb.worker.Main --data-dir DIR [--campaign] [--log-level debug|info|warn|err]");
+        System.err.println("usage: mdb.worker.Main --data-dir DIR [--campaign] [--render] [--log-level debug|info|warn|err]");
         System.exit(2);
     }
 }

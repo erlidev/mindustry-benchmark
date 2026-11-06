@@ -217,6 +217,9 @@ class Episode:
             except Exception:  # noqa: BLE001
                 try:
                     w.kill()
+        shots, self._shots = getattr(self, "_shots", None), None
+        if shots is not None:
+            shots.close()
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -668,6 +671,17 @@ class Episode:
     ) -> dict[str, Any]:
         if slot.resigned:
             raise ApiError("not_permitted", "you resigned")
+    def _t_screenshot(self, slot: Slot, args: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+        """Render from a snapshot copy in a separate JVM, never from the live world (mdb/screenshot.py, docs/screenshots.md)."""
+        shots = getattr(self, "_shots", None)
+        if shots is None:
+            from .screenshot import ScreenshotService
+
+            shots = self._shots = ScreenshotService(
+                self.worker, self.run_dir / "data", save_dir=self.run_dir / "screenshots"
+            )
+        return shots.shot(slot.index, slot.team, args, [p.action for p in slot.pending])
+
         if len(actions) > self.t.max_actions_per_call:
             raise ApiError(
                 "too_many_actions",

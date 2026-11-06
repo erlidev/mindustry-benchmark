@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import io
 import json
 import logging
 import os
@@ -90,6 +91,7 @@ class WorkerClient:
         default_timeout: float = 120.0,
         startup_timeout: float = 60.0,
         campaign: bool = False,
+        render: bool = False,
     ):
         self.data_dir = Path(data_dir).resolve()
         self.java = java or find_java()
@@ -98,6 +100,9 @@ class WorkerClient:
             tuple(extra.split()) if extra else (jvm_args if jvm_args is not None else DEFAULT_JVM_ARGS)
         )
         self.log_level = log_level
+        self.render = (
+            render  # screenshot worker: answers the `render` RPC (mdb.worker.render, docs/worker-rpc.md)
+        )
         self.campaign = campaign  # keep settings.bin + saves/ in the data dir (mdb.campaign)
         self.default_timeout = default_timeout
         self.startup_timeout = startup_timeout
@@ -123,6 +128,7 @@ class WorkerClient:
             "--log-level",
             self.log_level,
             *(["--campaign"] if self.campaign else []),
+            *(["--render"] if self.render else []),
         ]
 
     def start(self) -> dict[str, Any]:
@@ -194,7 +200,9 @@ class WorkerClient:
 
     def _read_stdout(self) -> None:
         assert self.proc and self.proc.stdout
-        for raw in iter(self.proc.stdout.readline, b""):
+        # the pipe is unbuffered (bufsize=0): readline on it reads one byte per syscall, which made a 650 KB screenshot reply take 300 ms
+        reader = io.BufferedReader(self.proc.stdout, 1 << 20)  # type: ignore[arg-type]
+        for raw in iter(reader.readline, b""):
             line = raw.decode("utf-8", "replace").strip()
             if not line:
                 continue

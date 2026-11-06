@@ -435,6 +435,12 @@ def r_validate_mlog(d: dict[str, Any]) -> str:
 
 
 def r_read_processor(d: dict[str, Any]) -> str:
+def r_screenshot(d: dict[str, Any]) -> str:
+    from .screenshot import text_summary
+
+    return text_summary(d)
+
+
     s = f"{d.get('block')} ({d.get('x')},{d.get('y')}) counter {d.get('counter')} ipt {d.get('ipt')} enabled {d.get('enabled')} statements {d.get('statements')}"
     if d.get("unit"):
         s += f" unit {d['unit']}"
@@ -488,3 +494,4 @@ def render(tool: str, d: dict[str, Any]) -> str:
     if "queued" in d:
         return r_action(d)
     return _generic(d)
+    "screenshot": r_screenshot,

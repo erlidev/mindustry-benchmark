@@ -317,6 +317,24 @@ TOOLS: tuple[ToolDef, ...] = (
         _out(),
         "observe",
     ),
+    ToolDef(
+        "screenshot",
+        "Picture of the real game for a tile rectangle (+y up, tile rulers). highlight outlines: block/unit/item names, enemies, units, cores, "
+        "damaged, spawns, path (ground route to core), plans, \"x,y\". ~400-1500 image tokens.",
+        _obj(
+            {
+                "x": _i("left tile; default: around your builder"),
+                "y": _i("bottom tile"),
+                "w": _i("default 32", minimum=1, maximum=64),
+                "h": _i("default 32", minimum=1, maximum=64),
+                "scale": _i("px per tile, default 16; 32 allows 40 tiles/side", enum=[8, 16, 32]),
+                "highlight": _arr(_s(), "up to 8, e.g. [\"conveyor\", \"enemies\"]"),
+                "grid": _i("grid line every N tiles", minimum=0, maximum=64),
+            },
+        ),
+        _out(),
+        "observe",
+    ),
     # ---------------------------------------------------------------- actions
     ToolDef(
         "move_unit",
@@ -567,7 +585,7 @@ def wire_output_schema(schema: dict[str, Any]) -> dict[str, Any]:
 _READ_ONLY = frozenset(
     {
         "server_info", "episode_status", "get_status", "get_map_info", "observe_region", "find_ores", "list_buildings",
-        "inspect", "list_units", "power_graphs", "wave_info", "minimap", "read_processor", "validate_mlog",
+        "inspect", "list_units", "power_graphs", "wave_info", "minimap", "screenshot", "read_processor", "validate_mlog",
         "mlog_reference", "notes_read", "api_manual", "lookup", "reference_index", "read_manual", "list_content",
         "search_reference", "recipe_graph", "compare", "rules_summary",
     }

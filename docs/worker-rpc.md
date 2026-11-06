@@ -225,6 +225,21 @@ pathfinder caches are not in the save). Returns `{tick, load_ms}`. Error `restor
 ### `shutdown`
 Answers `"bye"`, then the worker disposes the application and exits 0. Closing stdin does the same.
 
+## Render (screenshots)
+
+Only a worker started with `--render` answers `render`; the episode worker never does (the render installs the client atlas into the JVM). The game API restores a live
+`snapshot` into the render worker and calls `render` (`docs/screenshots.md`).
+
+### `render`
+Params: `x, y, w, h` (tiles; `x,y` = left/bottom tile, `w,h` default 32, max 64, clipped to the map), `scale` (px per tile, 4..32, default 16; longest side <= 1280 px),
+`team` (viewer team, default the default team), `grid` (line spacing in tiles, 0 = none), `highlight` (array of specs: block/unit/item names, `enemies`, `units`, `own_units`,
+`enemy_units`, `buildings`, `own_buildings`, `enemy_buildings`, `cores`, `damaged`, `spawns`, `path`, `plans`, `"x,y"`), `plans` (array of `{block, x, y, rotation, breaking?, pending?}`, drawn as ghosts).
+Returns `{png (base64), width, height, bytes, view: {x, y, w, h, scale, tick, plot_left, plot_top, plot_w, plot_h}, legend?: [{n, color, what, count}], notes?, stats: {ms: {...}, blocks, units, sprites, draw_errors?}}`.
+Errors: `invalid_params` (size/scale/highlight count), `out_of_bounds`, `no_game`.
+
+### `slot_plans` (any worker)
+Params `slot`. Returns `{plans: [{x, y, rotation, block | breaking}], unit?: {x, y}, core?: {x, y}}`: the slot builder's queued plans (not part of a save), its tile and the team core. Read-only.
+
 ## Gameplay RPC (milestone 2A)
 
 The game API service owns sessions, turns, budgets and pending queues; the worker provides the primitives below. Results are compact
