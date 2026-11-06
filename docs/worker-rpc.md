@@ -378,6 +378,33 @@ All take optional `team` (`"enemy"` = wave team, or a team name) or `slot` (use 
 
 Measured (groundZero, this machine): stepping 87k ticks/s idle, 105k with a player, 25k with 60 extra daggers; `digest` 0.7 ms, 64x50 region 2.7 ms, minimap 19 ms.
 
+## Campaign RPC (`--campaign`, code in `mdb.worker.campaign`)
+
+`java ... mdb.worker.Main --data-dir DIR --campaign` keeps `DIR/settings.bin` and `DIR/saves/` across boots (a plain worker deletes
+the settings at boot) and initialises the campaign layer: sector saves are discovered (`saves/sector-<planet>-<id>.msav`), the
+Serpulo campaign rules are pinned (difficulty normal, sector invasions off, no fog, no legacy launch pads), `checkAutoUnlocks` runs and the
+event hooks are installed. A checkpoint is a copy of `settings.bin` + `saves/`; restoring it means starting a worker on that copy.
+`Engine.tickOffset` makes the `tick` that `step`/`observe`/`digest` return count campaign time across sector changes (`state.tick`
+restarts in every sector world); everything else (events, `until: tick_at_least`) keeps using the sector's own tick.
+
+| Method | Params | Result / notes |
+| --- | --- | --- |
+| `campaign_start` | `seed`, `sector?` | enters `sector` (default: the planet's last sector, groundZero on a fresh directory): loads its save or generates it. `{sector, from_save, tick, width, height, wave, win_wave, rules, load_ms}` |
+| `campaign_overview` | | planet, campaign minutes, universe turn, current sector, bases (items, production/min), preset states (captured / in_progress / available / locked count), lost sectors, research done/total, pooled items |
+| `sector_info` | `sector` (preset name or number) | capture condition, difficulty, resources, neighbours, `launch` (possible, from, core options with cost and capacity, or why not) |
+| `tech_tree` | `filter` (researchable/unlocked/locked/all), `node`, `limit` | nodes with state, parent, cost, partial payment (`paid`), unmet objectives |
+| `research` | `node` | port of `ResearchDialog.spend`: pooled items, proportional payment, partial progress persisted. Errors `already_researched`, `not_researchable`, `insufficient_resources`, `unknown_content` |
+| `launch` | `sector`, `from?`, `core?`, `items?`, `seed?` | port of the `PlanetDialog` launch path + `LaunchLoadoutDialog`. Own base: free switch. New sector: gating (`not_permitted`, `no_launcher`), core cost + loadout validated (`invalid_loadout`, `insufficient_resources`) and paid from the launching sector, then the target is generated. The current sector is saved first; player slots are re-added in the new world |
+| `mine` | `slot`, `x?`, `y?` | the player's unit mines an ore tile (a human taps it; the first copper of a fresh campaign comes from this). No x,y stops |
+| `mine_status` | `slot` | `{mining, item, x, y}` |
+| `campaign_flush` | | saves the played sector and `settings.bin` so that `DIR` is a complete checkpoint |
+| `campaign_score` | `nodes?` | every named preset with difficulty and captured/state, tech done/total, lost sectors, and the unlocked flag of the given nodes |
+| `tech_flags` | | names of unlocked content and of researchable tech nodes (campaign `lookup`/`list_content` flags) |
+| `step` `until.research_affordable` | `true` or a node name | stops when a (new) researchable node becomes fully affordable from the pooled items; checked every 60 ticks |
+
+Test-only (`-Dmdb.debug.rpc=true`): `debug_capture` (the call `Logic.checkGameState` makes), `debug_lose` (kills the cores).
+`mdb.worker.campaign.PresetDump [--out FILE | --objectives <preset>]` is the preset dump (below in docs/STATUS.md).
+
 ## Adding a method
 
 Register in a dispatcher table; nothing else changes.
