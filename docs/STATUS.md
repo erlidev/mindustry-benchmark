@@ -1,5 +1,34 @@
 # Status log (newest first)
 
+## 2026-11-06 - milestone 4 cleanup: keyframe extras, `serve --spectate`, fingerprinted baselines, hard attack tier, hygiene
+
+**Keyframe extras.** `Episode._keyframe` now writes `keyframes/turn-N.extras.json` next to every `.msav` (generator states, entity id counter, update id, internal time); the mirror's `reloadFrom`
+already read it, and now reports `extras` and `hash_exact` per reload. A reload restores the live keyframe hash exactly (tested). **Finding:** it is still a branch point. Restoring a ground-zero keyframe and
+playing on diverged from the original again by the next keyframe (building items on conveyors differ first, then buildings and units; not bullets alone), at every tried turn (10, 20, 60). So "after a forced reload the
+later keyframes match again" does **not** hold for busy episodes; the mirror re-syncs at keyframes as before (20-50 ms each). An exactly continuing mirror would need the transient state in the save (conveyor item
+phases, router timers, unit AI) or the live game restoring its own snapshot at keyframes (changes gameplay); not done. `docs/spectating.md` says so.
+
+**`mdb serve --spectate`** starts the lobby JVM beside the service (shared `--lobby-port/--lobby-public-host/--mirror-speed/--idle-exit/--mirror-xmx`); Ctrl-C stops both.
+
+**Baseline fingerprints** (`mdb/baselines.py`, `docs/scenarios.md` "Baselines"): `fingerprint_parts` = scenario+map, bot code (syntax trees of `refbots.py`, `refplan.py`, the ground-zero bot, and `bots.py`; formatting does not count), engine
+(benchmark revision, pinned commit, patches, content hash), worker sim sources (`actions/**`, `net/*`, step/scoring/snapshot classes) plus a campaign part. `test_scenario_loads_is_public_and_has_fresh_baselines` names the stale part. Bot, worker-sim or scenario edits
+now require `mdb baseline generate` (about 4 minutes for `core-v1` + `hard-v1`).
+
+**Hard attack tier** (`scenarios/sets/hard-v1.yaml`; the easy tier is `core-v1`): `attack/fortress` (foundation core, 14 duos, 6 hails, three wall lines, loadout with only 100 graphite so coal -> press lines are needed, 6 game minutes) and
+`attack/legion` (the same plus a dagger factory fed by sandbox sources; units reach the agent's core about 4,600 ticks after the start, so idle loses). Reference bots: `fortress_bot` (three press lines, hails fed by hand; legion adds a copper-drill router chain
+with duos and shorter waits). Idle 0; reference fortress 1.685, legion 1.778 (all three seeds within 0.01). Replay exact for both. Found while building them: enemy turrets in range of a duo/hails did no measurable damage in thousands of ticks (hit events fire,
+health stays full; not investigated), the factory only works with adjacent power and item sources and an unblocked front, and the new hand-transfer cooldowns (exploit agent) slow a hand-fed siege, hence `wait_ticks=120` for legion.
+**Survival reference bots** now keep up to 10 extra duos loaded by hand while enemies are present (`hand_duos`): craters 12/12 (was 10), stained-mountains 10/10 (was 8); frozen-forest stays 13/15. Baselines regenerated for every scenario.
+
+**Refgen reproducibility.** `tsunami` and `wave` listed their ammo in an order that depends on the JVM run (identity-hash `ObjectMap`); sorted by name now, `reference/content.jsonl` and the manifest changed by those two lines. `engine/scripts/build-reference.sh --check`
+regenerates into a temp dir and fails on any difference; `bootstrap.sh` runs it and then the default `uv run pytest`.
+
+**Hygiene.** `MDB_WORKER_JAR` is kept (it lets one build a worker from a git worktree while the main tree is mid-edit; documented in AGENTS.md and `worker_client.py`). `ruff check` and `ruff format --check` are clean. Tool-list ceiling raised to 10,000 tokens by the owner; short descriptions were made
+clearer (units, coordinates, returns) and the per-description cap in `test_mcp_integration` is 800 characters. `mdb play codex` passes `--disable computer_use/browser_use/browser_use_external/apps`. AGENTS.md: phase, layout and commands brought up to date.
+
+**Slow suites, run once on the tree at this entry:** determinism subset (`pytest -m slow tests/test_determinism.py -k "fresh_jvms or second_load or hash_codes"`, 3 runs per case) 7 passed in 34 s; `tests/test_spectate.py` + `tests/test_scenarios.py` (incl. reference bot replay EXACT for lab/graphite, attack/outpost, fortress, legion,
+stained-mountains) 34 passed in 76 s; default suite `uv run pytest` passed except for the campaign tests that were mid-edit at the time.
+
 ## 2026-11-06 - milestone 5: Serpulo campaign mode (worker `campaign` package, campaign tools, `campaign/*` scenarios)
 
 Commits `7d77243` (worker), `45a7e40` (tests) and the Python/data commits before them. Tests: `tests/test_campaign.py` (17, real engine). Details: `docs/scenarios.md` "Campaign scenarios", `docs/worker-rpc.md` "Campaign RPC".
