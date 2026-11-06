@@ -47,6 +47,27 @@ public class Mirror{
     /** Tests / operator: play at full speed until this many turns are done, then pause. */
     volatile int runToTurn;
     final ConcurrentLinkedQueue<String> commands = new ConcurrentLinkedQueue<>();
+    /** A seek asked for by a spectator or the operator; carried out by the main loop between steps (never inside an engine frame). */
+    static class SeekReq{
+        long tick = -1;
+        int turn = -1;
+        boolean live;
+        String who, what;
+    }
+    volatile SeekReq pendingSeek;
+    /** Wall-clock seconds a seek may take to stay on the exact timeline (replay from the start or from here); beyond it the nearest keyframe is loaded (approximate). */
+    double seekBudget = 6;
+    /** Start position: "live" (running episodes) or "begin". */
+    String start = "begin";
+    /** True while the world is the bit-exact replay of the live game (false after a keyframe reload: a branch with some transient state missing). */
+    boolean exactTimeline = true;
+    /** Entity snapshot interval in ms (the engine default is 200: units visibly step at 5 Hz). */
+    int snapshotMs = 60;
+    boolean inSeek;
+    /** Measured fast-forward speed in ticks per second (prior until a seek measured it). */
+    double ffRate = 20000;
+    final Timeline timeline = new Timeline();
+    final Seq<Jval> seekLog = new Seq<>();
 
     EpisodeLog log;
     Engine engine;
@@ -72,7 +93,7 @@ public class Mirror{
 
     // statistics
     int resyncs, keyframesChecked, keyframesOk;
-    boolean initialOk;
+    boolean initialOk, initialChecked;
     long ticksPlayed;
     long playNanos;
     final Seq<Jval> checks = new Seq<>();
@@ -108,7 +129,7 @@ public class Mirror{
     public int run(){
         try{
             log = new EpisodeLog(runDir);
-            Engine.netProvider = ArcNetProvider::new;
+            Engine.netProvider = SpectateNetProvider::new;
             engine = new Engine(dataDir);
             engine.boot();
             rpc = new Rpc(new PrintStream(OutputStream.nullOutputStream()));
@@ -131,6 +152,7 @@ public class Mirror{
             noUntil = StepConditions.parse(null, state_defaultTeam());
             state = paused ? State.paused : State.waiting;
             if(watchStdin) startStdinReader();
+            if(start.equals("live")) requestLive("start");
             Log.info("mirror of @ listening on port @ (speed @, @)", log.id(), port, speed, paused ? "paused" : "playing");
             event(Jx.obj("event", "ready", "port", port, "episode", log.id(), "pid", ProcessHandle.current().pid()));
             writeStatus(true);
@@ -193,10 +215,14 @@ public class Mirror{
         engine.snapshot(); // the live service snapshotted before hashing; snapshotting has side effects the hash can see
         String h0 = engine.stateHash();
         String want = log.initialHash();
-        initialOk = want == null || want.equals(h0);
-        if(!initialOk) Log.warn("mirror initial state hash @ differs from the live episode's @", h0, want);
+        boolean ok0 = want == null || want.equals(h0);
+        if(!initialChecked){
+            initialChecked = true;
+            initialOk = ok0;
+        }
+        if(!ok0 && !initialOk) Log.warn("mirror initial state hash @ differs from the live episode's @", h0, want);
         // PlayerManager.prepareServer turned off entity/block snapshots for in-process players; real spectators need them.
-        mindustry.net.Administration.Config.snapshotInterval.set(mindustry.net.Administration.Config.snapshotInterval.defaultValue);
+        mindustry.net.Administration.Config.snapshotInterval.set(snapshotMs);
         arc.Core.settings.put("blocksync", true);
         mindustry.net.Administration.Config.antiSpam.set(true);
         mindustry.net.Administration.Config.interactRateKick.set(1_000_000);
@@ -213,6 +239,12 @@ public class Mirror{
             if(millis - lastLogPoll >= 100){
                 lastLogPoll = millis;
                 pollLog();
+            }
+            SeekReq sk = pendingSeek;
+            if(sk != null){
+                pendingSeek = null;
+                doSeek(sk);
+                continue;
             }
             advance(now);
             hud.update(millis);
@@ -254,7 +286,9 @@ public class Mirror{
                         setSpeed(EpisodeLog.num(j, "value", 1), "operator");
                     }
                     case "pause" -> setPaused(j.has("value") ? j.get("value").asBool() : true, "operator");
-                    case "live" -> jumpToLive("operator");
+                    case "live" -> requestLive("operator");
+                    case "seek" -> requestSeekTick((long)EpisodeLog.num(j, "tick", 0), "operator");
+                    case "seek_turn" -> requestSeekTurn((int)EpisodeLog.num(j, "turn", 0), "operator");
                     case "run_to" -> {
                         runToTurn = (int)EpisodeLog.num(j, "turn", 0);
                         paused = false;
@@ -306,16 +340,26 @@ public class Mirror{
         if(hud != null) hud.broadcast("[accent]" + text);
     }
 
-    /** Loads the newest live keyframe (spec: "jump to live"). */
-    public void jumpToLive(String who){
-        pollLog();
-        EpisodeLog.Keyframe k = latestKeyframeTurn >= 0 ? keyframes.get(latestKeyframeTurn) : null;
-        if(k == null || k.turn <= turnsDone){
-            announce(who + " asked for live: already at the latest keyframe");
-            return;
-        }
-        announce(who + " jumped to live (turn " + k.turn + ")");
-        reloadFrom(k, "live");
+    public void requestSeekTick(long tick, String who){
+        SeekReq r = new SeekReq();
+        r.tick = tick;
+        r.who = who;
+        pendingSeek = r;
+    }
+
+    public void requestSeekTurn(int turn, String who){
+        SeekReq r = new SeekReq();
+        r.turn = turn;
+        r.who = who;
+        pendingSeek = r;
+    }
+
+    /** Jump to the live edge: everything the live game has logged so far, replayed exactly (spec "jump to live"). */
+    public void requestLive(String who){
+        SeekReq r = new SeekReq();
+        r.live = true;
+        r.who = who;
+        pendingSeek = r;
     }
 
     // ------------------------------------------------------------------ log feed
@@ -332,7 +376,9 @@ public class Mirror{
             keyframes.put(k.turn, k);
             latestKeyframeTurn = Math.max(latestKeyframeTurn, k.turn);
         }
-        hud.transcriptPoll(log.transcript.poll());
+        Seq<Jval> tr = log.transcript.poll();
+        for(Jval j : tr) timeline.add(j);
+        hud.transcriptPoll(tr);
     }
 
     // ------------------------------------------------------------------ stepping
@@ -391,8 +437,21 @@ public class Mirror{
 
     /** Frame without simulation: serve the network (posted packet handlers, snapshots) while paused or waiting for the live game. */
     private void idleFrame(){
+        simPaused(true);
         engine.app.drainPosts();
         netServer.update();
+    }
+
+    /**
+     * Mirrors the replay's pause into the engine's game state: the state snapshot then tells every client that the game is paused
+     * (as a paused multiplayer game), so bullets, units and turrets freeze there instead of carrying on while the mirror waits.
+     * Stepping and hash checks run with the state playing.
+     */
+    void simPaused(boolean p){
+        var gs = mindustry.Vars.state;
+        if(gs.isMenu()) return;
+        if(p && gs.isPlaying()) gs.set(mindustry.core.GameState.State.paused);
+        else if(!p && gs.isPaused()) gs.set(mindustry.core.GameState.State.playing);
     }
 
     /** Applies the next row's actions when one is available. Returns false when the log has nothing new. */
@@ -407,6 +466,7 @@ public class Mirror{
         }
         EpisodeLog.Row r = rows.get(nextRow++);
         if(r.turn <= turnsDone) return loadNextRow(); // already covered by a keyframe jump
+        simPaused(false);
         if(r.applyTick != tick){
             Log.warn("mirror out of step: turn @ applies at tick @, mirror is at @", r.turn, r.applyTick, tick);
             resyncLog.add(Jx.obj("turn", r.turn, "reason", "tick_mismatch", "mirror_tick", tick, "live_tick", r.applyTick));
@@ -440,6 +500,7 @@ public class Mirror{
             return 0;
         }
         Engine.StepResult res;
+        simPaused(false);
         try{
             res = engine.step(n, noUntil);
         }catch(Throwable t){
@@ -473,6 +534,11 @@ public class Mirror{
             pollLog();
             k = keyframes.get(checkTurn);
         }
+        if(k == null && inSeek){
+            engine.snapshot(); // the live game snapshotted here: keep the timeline identical even without a keyframe entry to compare to
+            checkTurn = -1;
+            return false;
+        }
         if(k == null){
             if(log.finished() || Time.millis() - checkSince > KEYFRAME_WAIT_MS){
                 checkTurn = -1; // no keyframe was written for this turn (e.g. the episode ended on it)
@@ -482,6 +548,7 @@ public class Mirror{
         }
         checkTurn = -1;
         long t0 = System.nanoTime();
+        simPaused(false);
         engine.snapshot(); // as the live service and `mdb replay` do before hashing
         String mine = engine.stateHash();
         boolean ok = mine.equals(k.hash);
@@ -490,50 +557,221 @@ public class Mirror{
         checks.add(Jx.obj("turn", k.turn, "tick", k.tick, "mirror_tick", tick, "live_hash", k.hash, "mirror_hash", mine, "ok", ok,
             "ms", (System.nanoTime() - t0) / 1_000_000.0));
         if(!ok){
-            Log.warn("keyframe @ hash mismatch (mirror @, live @): reloading the live keyframe", k.turn, mine, k.hash);
-            reloadFrom(k, "hash_mismatch");
+            if(inSeek){
+                exactTimeline = false;
+                Log.warn("keyframe @ hash mismatch during a seek (mirror @, live @)", k.turn, mine, k.hash);
+            }else{
+                Log.warn("keyframe @ hash mismatch (mirror @, live @): reloading the live keyframe", k.turn, mine, k.hash);
+                reloadFrom(k, "hash_mismatch");
+            }
         }
         return false;
     }
 
-    /** Replaces the world by a live keyframe, re-adds the agents and re-sends the world to every spectator. */
+    /** Replaces the world by a keyframe and positions the replay right after its turn. No network traffic. Returns whether the hash is exact. */
+    private boolean loadKeyframeWorld(EpisodeLog.Keyframe k) throws Exception{
+        byte[] save = runDir.child(k.file).readBytes();
+        Fi ex = runDir.child(k.file.replace(".msav", ".extras.json"));
+        Jval extras = ex.exists() ? EpisodeLog.readJson(ex) : null;
+        for(Player p : SpectatorNet.spectators()) p.clearUnit();
+        Jval params = Jx.obj("data", Base64.getEncoder().encodeToString(save));
+        if(extras != null) params.add("extras", extras);
+        rpc.call("restore", params);
+        addAgents();
+        spectators.reassign();
+        tick = k.tick;
+        turnsDone = k.turn;
+        nextRow = firstRowAfter(k.turn);
+        current = null;
+        remaining = 0;
+        checkTurn = -1;
+        exactTimeline = false;
+        // with the snapshot extras the restored world hashes exactly like the live keyframe (older runs without extras files do not)
+        return extras != null && engine.stateHash().equals(k.hash);
+    }
+
+    /** Back to tick 0 exactly as {@code mdb replay} starts. */
+    private void loadStart() throws Exception{
+        for(Player p : SpectatorNet.spectators()) p.clearUnit();
+        loadInitial();
+        addAgents();
+        spectators.reassign();
+        turnsDone = 0;
+        nextRow = 0;
+        current = null;
+        remaining = 0;
+        checkTurn = -1;
+        exactTimeline = true;
+    }
+
+    int firstRowAfter(int turn){
+        int lo = 0, hi = rows.size;
+        while(lo < hi){
+            int mid = (lo + hi) >>> 1;
+            if(rows.get(mid).turn <= turn) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    /** Sends the current world to the given spectators (same flow as {@code ServerControl.reload}: begin, then a world stream each). */
+    private void sendWorld(Seq<Player> specs){
+        Call.worldDataBegin();
+        for(Player p : specs){
+            if(p.con == null || !p.con.isConnected()) continue;
+            p.reset();
+            p.team(SpectatorNet.TEAM);
+            netServer.sendWorldAndAssets(p);
+        }
+    }
+
+    /** Replaces the world by a live keyframe, re-adds the agents and re-sends the world to every spectator (hash mismatch recovery). */
     void reloadFrom(EpisodeLog.Keyframe k, String why){
         long t0 = System.nanoTime();
         try{
-            Fi f = runDir.child(k.file);
-            byte[] save = f.readBytes();
-            Fi ex = runDir.child(k.file.replace(".msav", ".extras.json"));
-            Jval extras = ex.exists() ? EpisodeLog.readJson(ex) : null;
-
             Seq<Player> specs = SpectatorNet.spectators();
-            for(Player p : specs) p.clearUnit();
             Call.worldDataBegin();
-            Jval params = Jx.obj("data", Base64.getEncoder().encodeToString(save));
-            if(extras != null) params.add("extras", extras);
-            rpc.call("restore", params);
-            addAgents();
-            spectators.reassign();
-            for(Player p : specs){
-                if(p.con == null) continue;
-                p.reset();
-                p.team(SpectatorNet.TEAM);
-                netServer.sendWorldAndAssets(p);
-            }
-            tick = k.tick;
-            turnsDone = k.turn;
-            current = null;
-            remaining = 0;
-            checkTurn = -1;
+            boolean exact = loadKeyframeWorld(k);
+            sendWorld(specs);
             resyncs++;
-            // with the snapshot extras the restored world hashes exactly like the live keyframe (older runs without extras files do not)
-            boolean exact = extras != null && engine.stateHash().equals(k.hash);
             resyncLog.add(Jx.obj("turn", k.turn, "tick", k.tick, "reason", why, "ms", (System.nanoTime() - t0) / 1_000_000.0,
-                "extras", extras != null, "hash_exact", exact));
-            Log.info("reloaded keyframe @ (tick @) in @ ms (extras @, exact @)", k.turn, k.tick, (System.nanoTime() - t0) / 1_000_000, extras != null, exact);
+                "extras", runDir.child(k.file.replace(".msav", ".extras.json")).exists(), "hash_exact", exact));
+            Log.info("reloaded keyframe @ (tick @) in @ ms (exact @)", k.turn, k.tick, (System.nanoTime() - t0) / 1_000_000, exact);
         }catch(Throwable t){
             Log.err("keyframe reload failed", t);
             state = State.error;
             error = "keyframe reload failed: " + t;
+        }
+    }
+
+    // ------------------------------------------------------------------ seeking
+
+    /** Latest keyframe at or before {@code target}, or null. */
+    EpisodeLog.Keyframe keyframeBefore(long target){
+        EpisodeLog.Keyframe best = null;
+        for(var e : keyframes) if(e.value.tick <= target && (best == null || e.value.tick > best.tick)) best = e.value;
+        return best;
+    }
+
+    long tickOfTurn(int turn){
+        if(turn <= 0) return 0;
+        for(int i = firstRowAfter(turn - 1); i < rows.size; i++){
+            if(rows.get(i).turn == turn) return rows.get(i).tickAfter;
+            if(rows.get(i).turn > turn) break;
+        }
+        return turn > liveTurn ? liveTick : tick;
+    }
+
+    /**
+     * Moves the replay to {@code req}'s target, for everybody. The world is replaced and fast-forwarded with the network muted, then
+     * sent to every spectator once. Three ways to get there, cheapest exact one within {@link #seekBudget} wins:
+     * continue forward from here, replay from tick 0 (both bit-exact: the same stepping as the live game), or load the nearest
+     * keyframe at or before the target and fast-forward from it (approximate: the save omits transient state, so this branch may
+     * drift from the live game; the next keyframe check re-syncs it).
+     */
+    void doSeek(SeekReq req){
+        pollLog();
+        long target = req.live ? liveTick : req.turn >= 0 ? tickOfTurn(req.turn) : req.tick;
+        target = Math.max(0, Math.min(target, liveTick));
+        if(target == tick){
+            announce(req.who + ": already at " + (req.live ? "the live edge" : "tick " + tick));
+            hud.menus.flushReopen();
+            return;
+        }
+        long startTick = tick;
+        int startTurn = turnsDone;
+        long t0 = System.nanoTime();
+        EpisodeLog.Keyframe k = keyframeBefore(target);
+        double rate = Math.max(ffRate, 1000);
+        // candidates: {cost seconds, exact}
+        double costContinue = target >= tick ? (target - tick) / rate : Double.MAX_VALUE;
+        double costZero = target / rate;
+        double costKey = k != null && !(target >= tick && k.tick <= tick) ? (target - k.tick) / rate + 0.15 : Double.MAX_VALUE;
+        String method;
+        double costExactContinue = exactTimeline ? costContinue : Double.MAX_VALUE;
+        double exactBest = Math.min(costExactContinue, costZero);
+        if(exactBest <= seekBudget){
+            method = costExactContinue <= costZero ? "continue" : "replay0";
+        }else{
+            double any = Math.min(costKey, Math.min(costContinue, costZero));
+            method = any == costKey ? "keyframe" : any == costContinue ? "continue" : "replay0";
+        }
+        Seq<Player> specs = SpectatorNet.spectators();
+        simPaused(false);
+        int checks0 = keyframesChecked, ok0 = keyframesOk;
+        boolean landedExact = true;
+        inSeek = true;
+        SpectateNetProvider.muted = true;
+        String err = null;
+        long ffTicks = 0;
+        Boolean kfExact = null;
+        try{
+            switch(method){
+                case "replay0" -> loadStart();
+                case "keyframe" -> kfExact = loadKeyframeWorld(k);
+                default -> {}
+            }
+            long from = tick;
+            long lastKeep = 0, ffStart = System.nanoTime();
+            while(!quit && tick < target){
+                if(current == null && !loadNextRow()) break;
+                int n = (int)Math.min(Math.min(remaining, target - tick), 600);
+                if(n <= 0){
+                    if(remaining <= 0) finishRow();
+                    continue;
+                }
+                stepChunk(n);
+                if(state == State.error) break;
+                if(checkTurn >= 0) tryCheck();
+                long now = Time.millis();
+                if(now - lastKeep > 1000){
+                    lastKeep = now;
+                    seekProgress(specs, req, from, target);
+                }
+            }
+            if(checkTurn >= 0) tryCheck();
+            ffTicks = tick - from;
+            double secs = (System.nanoTime() - ffStart) / 1e9;
+            if(ffTicks > 3000 && secs > 0.02) ffRate = 0.5 * ffRate + 0.5 * (ffTicks / secs);
+            landedExact = exactTimeline;
+        }catch(Throwable t){
+            Log.err("seek failed", t);
+            state = State.error;
+            error = "seek failed: " + t;
+            err = String.valueOf(t);
+        }finally{
+            SpectateNetProvider.muted = false;
+            inSeek = false;
+        }
+        if(state == State.error) return;
+        state = paused ? State.paused : State.waiting;
+        runToTurn = 0;
+        budget = 0;
+        lastNanos = System.nanoTime();
+        announce(req.who + " went to " + describe() + (landedExact ? "" : " [approximate: keyframe branch]"));
+        sendWorld(specs);
+        double ms = (System.nanoTime() - t0) / 1e6;
+        String hash = StateHash.compute().total;
+        seekLog.add(Jx.obj("target_tick", target, "method", method, "from_tick", startTick, "from_turn", startTurn, "landed_tick", tick,
+            "landed_turn", turnsDone, "ff_ticks", ffTicks, "ms", ms, "exact", landedExact, "hash", hash,
+            "keyframes_checked", keyframesChecked - checks0, "keyframes_ok", keyframesOk - ok0, "who", req.who, "error", err,
+            "keyframe_turn", k != null && method.equals("keyframe") ? (Object)k.turn : null, "keyframe_hash_exact", kfExact));
+        if(seekLog.size > 60) seekLog.remove(0);
+        Log.info("seek to tick @ via @: landed at tick @ turn @ in @ ms (exact @)", target, method, tick, turnsDone, (long)ms, landedExact);
+        writeStatus(true);
+    }
+
+    String describe(){
+        return "turn " + turnsDone + ", tick " + tick;
+    }
+
+    private void seekProgress(Seq<Player> specs, SeekReq req, long from, long target){
+        int pct = target > from ? (int)(100 * (tick - from) / (target - from)) : 100;
+        String text = "[accent]Seeking to tick " + target + " ... " + pct + "%[]";
+        for(Player p : specs){
+            if(p.con == null || !p.con.isConnected()) continue;
+            Call.setHudText(p.con, text);
+            Call.entitySnapshot(p.con, (short)0, new byte[0]); // keeps the client's "no entity snapshots for 20 s" timeout away
         }
     }
 
@@ -571,6 +809,12 @@ public class Mirror{
         s.add("checks", Jx.arr(checks));
         s.add("joins", Jx.arr(joins));
         s.add("resync_log", Jx.arr(resyncLog));
+        s.add("seeks", Jx.arr(seekLog));
+        if(state != State.loading) s.add("groups", mdb.worker.spectate.client.SpectateClient.groupCounts());
+        s.put("exact_timeline", exactTimeline);
+        s.put("ff_ticks_per_second", ffRate);
+        s.put("timeline_events", timeline.events.size);
+        s.put("max_wave", timeline.maxWave);
         if(force && state != State.loading){
             try{
                 StateHash.Result h = StateHash.compute();

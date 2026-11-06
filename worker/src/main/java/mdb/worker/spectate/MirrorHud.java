@@ -10,7 +10,6 @@ import mindustry.entities.units.*;
 import mindustry.game.*;
 import mindustry.gen.*;
 import mindustry.type.*;
-import mindustry.ui.*;
 
 import static mindustry.Vars.*;
 
@@ -21,8 +20,8 @@ import static mindustry.Vars.*;
  * Text that came from the agent (tool arguments, team chat) is untrusted: markup is escaped, length capped, and it is shown quoted.
  */
 public class MirrorHud{
-    static final int MAX_LABELS = 24, MAX_CALLS_SHOWN = 4;
-    static final long HUD_MS = 250, LABEL_MS = 500, CAMERA_MS = 100;
+    static final int MAX_LABELS = 16, MAX_CALLS_SHOWN = 2, MAX_PLAN_LABELS = 6;
+    static final long HUD_MS = 250, LABEL_MS = 500, CAMERA_MS = 33;
 
     /** A compacted transcript line. */
     static class ToolCall{
@@ -33,66 +32,19 @@ public class MirrorHud{
     final Mirror m;
     final Seq<ToolCall> calls = new Seq<>();
     final IntSet freeCamera = new IntSet();
-    final int controlsMenu;
+    final MirrorMenus menus;
+    /** Labels on pending build plans / command targets (the stock client already draws the builder's active plan and beam). */
+    boolean labelsOn = true;
     long lastHud, lastLabel, lastCamera;
     final IntSet shownLabels = new IntSet();
 
     public MirrorHud(Mirror m){
         this.m = m;
-        controlsMenu = Menus.registerMenu(this::chose);
-        netServer.clientCommands.<Player>register("controls", "Open the playback controls.", (a, p) -> showControls(p));
-        netServer.clientCommands.<Player>register("speed", "<1|2|4>", "Set the replay speed for everyone.", (a, p) -> {
-            double v = Strings.parseDouble(a[0], 0);
-            if(v == 1 || v == 2 || v == 4) m.setSpeed(v, p.plainName());
-            else p.sendMessage("[scarlet]speed must be 1, 2 or 4");
-        });
-        netServer.clientCommands.<Player>register("pause", "Pause or resume the replay for everyone.", (a, p) -> m.setPaused(!m.paused, p.plainName()));
-        netServer.clientCommands.<Player>register("live", "Jump to the live game (latest keyframe).", (a, p) -> m.jumpToLive(p.plainName()));
-        netServer.clientCommands.<Player>register("follow", "Toggle the follow-the-agent camera for yourself.", (a, p) -> {
-            boolean now = !freeCamera.remove(p.id);
-            if(now) freeCamera.add(p.id);
-            p.sendMessage(now ? "[accent]Free camera. Type /follow to follow the agent again." : "[accent]Following the agent.");
-        });
-        netServer.clientCommands.<Player>register("lobby", "Return to the episode list.", (a, p) -> backToLobby(p));
+        menus = new MirrorMenus(m, this);
     }
 
-    // ------------------------------------------------------------------ menu
-
-    String lobbyHost() { return m.lobbyHost; }
-    int lobbyPort() { return m.lobbyPort; }
-
-    void showControls(Player p){
-        if(p.con == null) return;
-        boolean follow = !freeCamera.contains(p.id);
-        String msg = "[lightgray]" + Strings.stripColors(m.log.scenarioId()) + " - " + esc(m.log.agent(), 40) + "\n"
-            + "tick " + m.tick + ", turn " + m.turnsDone + " (live: turn " + m.liveTurn + ")\n"
-            + "speed " + (m.paused ? "paused" : m.speedLabel()) + ", " + SpectatorNet.spectators().size + " watching\n\n"
-            + "[gray]Controls are shared by everyone watching. Reopen with /controls.";
-        String[][] opts = {
-            {"1x", "2x", "4x"},
-            {m.paused ? "Resume" : "Pause", "Jump to live"},
-            {follow ? "Camera: follow agent" : "Camera: free", lobbyPort() > 0 ? "Episode list" : "Close"},
-        };
-        Call.menu(p.con, controlsMenu, "Replay controls", msg, opts);
-    }
-
-    void chose(Player p, int option){
-        switch(option){
-            case 0 -> m.setSpeed(1, p.plainName());
-            case 1 -> m.setSpeed(2, p.plainName());
-            case 2 -> m.setSpeed(4, p.plainName());
-            case 3 -> m.setPaused(!m.paused, p.plainName());
-            case 4 -> m.jumpToLive(p.plainName());
-            case 5 -> {
-                if(!freeCamera.remove(p.id)) freeCamera.add(p.id);
-                p.sendMessage(freeCamera.contains(p.id) ? "[accent]Free camera. Type /follow to follow the agent again." : "[accent]Following the agent.");
-            }
-            case 6 -> {
-                if(lobbyPort() > 0) backToLobby(p);
-            }
-            default -> {} // -1: closed
-        }
-    }
+    String lobbyHost(){ return m.lobbyHost; }
+    int lobbyPort(){ return m.lobbyPort; }
 
     void backToLobby(Player p){
         if(lobbyPort() <= 0 || p.con == null){
@@ -103,12 +55,43 @@ public class MirrorHud{
     }
 
     void welcome(Player p){
-        Call.infoToast(p.con, "[accent]Spectating " + esc(m.log.scenarioId(), 50) + "\n[lightgray]/controls: speed, pause, live, camera", 8f);
-        showControls(p);
+        Call.infoToast(p.con, "[accent]Spectating " + esc(m.log.scenarioId(), 50) + "\n[lightgray]/menu: speed, seek, waves, events, camera", 8f);
+        menus.main(p);
     }
 
     void broadcast(String text){
         Call.sendMessage(text);
+    }
+
+    // ------------------------------------------------------------------ status
+
+    /** LIVE (caught up with a running episode), BEHIND LIVE (running, trailing), REPLAY (finished episode) or END. */
+    String badge(){
+        long lag = m.liveTick - m.tick;
+        if(m.log.finished()) return m.state == Mirror.State.ended ? "[accent]REPLAY - end[]" : "[accent]REPLAY[]";
+        if(lag <= 120) return "[green]LIVE[]";
+        return "[orange]BEHIND LIVE " + MirrorMenus.clock(lag) + "[]";
+    }
+
+    String speedText(){
+        return m.paused ? "[orange]paused[]" : m.state == Mirror.State.waiting ? "waiting for the game" : m.speedLabel();
+    }
+
+    /** The block of text at the top of the menus. */
+    String statusBlock(Player p){
+        JvalBudgets b = new JvalBudgets(m.log.episode.get("budgets"));
+        StringBuilder sb = new StringBuilder();
+        sb.append(badge()).append("  [accent]").append(esc(m.log.scenarioId(), 40)).append("[]\n");
+        sb.append("[lightgray]").append(esc(m.log.agent(), 40)).append("[]\n");
+        sb.append("turn ").append(m.turnsDone);
+        if(m.liveTurn > 0) sb.append('/').append(m.liveTurn);
+        sb.append("  time ").append(MirrorMenus.clock(m.tick)).append('/').append(MirrorMenus.clock(m.liveTick));
+        sb.append("  wave ").append(state.wave);
+        if(state.rules.winWave > 0) sb.append('/').append(state.rules.winWave);
+        sb.append("\nspeed ").append(speedText()).append("  ").append(SpectatorNet.spectators().size).append(" watching\n");
+        sb.append(m.timeline.bar(m.tick, Math.max(m.liveTick, 1), 36));
+        if(!m.exactTimeline) sb.append("\n[lightgray]approximate branch (loaded from a keyframe); re-syncs at the next one[]");
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ transcript
@@ -159,7 +142,7 @@ public class MirrorHud{
             lastHud = now;
             Call.setHudText(hudText());
         }
-        if(now - lastLabel >= LABEL_MS){
+        if(labelsOn && now - lastLabel >= LABEL_MS){
             lastLabel = now;
             labels();
         }
@@ -174,38 +157,29 @@ public class MirrorHud{
         return null;
     }
 
+    /** Compact: it sits at the top centre under the wave bar of the stock client, over the map. */
     String hudText(){
         JvalBudgets b = new JvalBudgets(m.log.episode.get("budgets"));
-        int used = 0;
-        for(int i = 0; i < calls.size && calls.get(i).tick <= m.tick; i++) used++;
         StringBuilder sb = new StringBuilder();
-        sb.append("[accent]").append(esc(m.log.scenarioId(), 40)).append("[] [lightgray]").append(esc(m.log.agent(), 30)).append("[]\n");
-        sb.append("tick ").append(m.tick).append("  turn ").append(m.turnsDone);
+        sb.append(badge()).append("  [accent]").append(esc(m.log.scenarioId(), 32)).append("[] [lightgray]").append(esc(m.log.agent(), 26)).append("[]\n");
+        sb.append("turn ").append(m.turnsDone);
         if(b.maxTurns > 0) sb.append('/').append(b.maxTurns);
+        sb.append("  ").append(MirrorMenus.clock(m.tick));
         sb.append("  wave ").append(state.wave);
         if(state.rules.winWave > 0) sb.append('/').append(state.rules.winWave);
-        sb.append("  [lightgray]").append(m.paused ? "paused" : m.speedLabel()).append("[]");
-        long lag = m.liveTick - m.tick;
-        if(m.state == Mirror.State.ended) sb.append("  [accent]end of replay[]");
-        else if(lag > 120) sb.append("  [scarlet]").append(lag / 60).append(" s behind live[]");
-        else sb.append("  [green]live[]");
-        sb.append('\n');
-        sb.append("[lightgray]left:[] ");
-        if(b.maxTurns > 0) sb.append("turns ").append(Math.max(0, b.maxTurns - m.turnsDone)).append("  ");
-        if(b.maxCalls > 0) sb.append("calls ").append(Math.max(0, b.maxCalls - used)).append("  ");
-        if(b.maxTicks > 0) sb.append("ticks ").append(Math.max(0, b.maxTicks - m.tick));
-        sb.append('\n');
+        sb.append("  ").append(speedText());
+        if(!m.exactTimeline) sb.append(" [lightgray]~[]");
+        sb.append('\n').append(m.timeline.bar(m.tick, Math.max(m.liveTick, 1), 36)).append('\n');
         Slot s = agent();
         Team team = s != null ? s.team : state.rules.defaultTeam;
         var core = team.core();
         if(core != null){
-            sb.append("[lightgray]core:[] ");
             int shown = 0;
             for(Item it : content.items()){
                 int amt = core.items.get(it);
-                if(amt > 0 && shown++ < 6) sb.append(it.name).append(' ').append(amt).append("  ");
+                if(amt > 0 && shown++ < 5) sb.append(it.name).append(' ').append(amt).append("  ");
             }
-            sb.append('\n');
+            if(shown > 0) sb.append('\n');
         }
         int shown = 0;
         String lastChat = null;
@@ -224,7 +198,7 @@ public class MirrorHud{
             }
             if(i < calls.size - 200) break; // do not scan the whole history for a chat line
         }
-        if(lastChat != null) sb.append("[lightgray]agent says:[] \"").append(esc(lastChat, 90)).append("\"\n");
+        if(lastChat != null) sb.append("[lightgray]says:[] \"").append(esc(lastChat, 80)).append("\"\n");
         return sb.toString();
     }
 
@@ -247,7 +221,7 @@ public class MirrorHud{
             Unit u = s.player.unit();
             if(u == null || !u.isValid()) continue;
             for(BuildPlan plan : u.plans){
-                if(n >= MAX_LABELS - 8) break;
+                if(n >= MAX_PLAN_LABELS) break;
                 String name = plan.block == null ? "?" : plan.block.name;
                 int id = 0x10000000 | (plan.x * 997 + plan.y) & 0x0fffffff;
                 String text = plan.breaking ? "[scarlet]x " + name : "[accent]+ " + name;
@@ -276,9 +250,19 @@ public class MirrorHud{
         Slot s = agent();
         if(s == null) return;
         Unit u = s.player.unit();
+        float x, y;
+        if(u != null && u.isValid()){
+            x = u.x;
+            y = u.y;
+        }else{
+            var core = s.team.core();
+            if(core == null) return;
+            x = core.x;
+            y = core.y;
+        }
         for(Player p : SpectatorNet.spectators()){
             if(p.con == null || !p.con.hasConnected || !p.isAdded() || freeCamera.contains(p.id)) continue;
-            Call.setCameraPosition(p.con, u.x, u.y);
+            Call.setCameraPosition(p.con, x, y);
         }
     }
 }

@@ -48,6 +48,7 @@ def lobby_command(
     idle_exit: float,
     mirror_xmx: str,
     lobby_xmx: str = "384m",
+    seek_budget: float = 6.0,
     debug: bool = False,
 ) -> list[str]:
     args = [
@@ -64,6 +65,8 @@ def lobby_command(
         str(idle_exit),
         "--mirror-xmx",
         mirror_xmx,
+        "--seek-budget",
+        str(seek_budget),
     ]
     if public_host:
         args += ["--public-host", public_host]
@@ -82,6 +85,7 @@ def start_lobby(args: Any, runs: Path, *, public_host: str | None = None) -> sub
         mirror_speed=args.mirror_speed,
         idle_exit=args.idle_exit,
         mirror_xmx=args.mirror_xmx,
+        seek_budget=args.seek_budget,
         debug=args.debug,
     )
     print(
@@ -130,6 +134,8 @@ class MirrorProcess:
         exit_at_end: bool = False,
         status_file: Path | None = None,
         lobby: str | None = None,
+        start: str | None = None,
+        seek_budget: float | None = None,
         xmx: str = "512m",
         log: Path | None = None,
     ):
@@ -157,6 +163,10 @@ class MirrorProcess:
             args.append("--exit-at-end")
         if lobby:
             args += ["--lobby", lobby]
+        if start:
+            args += ["--start", start]
+        if seek_budget is not None:
+            args += ["--seek-budget", str(seek_budget)]
         self.port = port
         self.events: queue.Queue[dict[str, Any]] = queue.Queue()
         self.log_path = log or data_dir / "mirror.log"

@@ -38,7 +38,7 @@ import static mindustry.Vars.*;
  *   --hash-after-load            record the state-hash sections of every world received
  *   --worlds N                   number of worlds to wait for (default 1, or 2 with --menu-pick)
  *   --steps S                    after the last world arrived, run "a|b|c": say:TEXT (chat line), wait:N (until N worlds were received),
- *                                sleep:SECONDS, menu:TITLE:OPTION (press an option of the next menu with that title), hud:TEXT (wait for a HUD containing TEXT)
+ *                                report (record entity counts), sleep:SECONDS, menu:TITLE:OPTION (press an option of the next menu with that title), hud:TEXT (wait for a HUD containing TEXT)
  *   --spam                       after joining a mirror, send actions a spectator must not be able to send
  *   --stay S                     seconds to stay on the final server after the scripted steps (default 3)
  *   --timeout S                  overall limit (default 120)
@@ -132,6 +132,7 @@ public class SpectateClient{
         out.put("camera_y", camY);
         out.put("entity_snapshots", snapshots);
         out.add("notes", notes);
+        out.add("reports", reports);
         out.put("ok", ok);
         out.put("connected_at_end", net.active() && !disconnected);
         out.put("disconnected", disconnected);
@@ -179,6 +180,34 @@ public class SpectateClient{
     }
 
     static int menuSeq, menuMark;
+    static final Jval reports = Jval.newArray();
+
+    /** What this client's world holds right now: entity counts per group and units per type (to compare with the mirror's own world). */
+    static Jval report(){
+        Jval o = Jval.newObject();
+        o.put("tick", (long)state.tick);
+        o.put("wave", state.wave);
+        o.add("groups", groupCounts());
+        return o;
+    }
+
+    public static Jval groupCounts(){
+        Jval g = Jval.newObject();
+        g.put("unit", Groups.unit.size());
+        g.put("bullet", Groups.bullet.size());
+        g.put("build", Groups.build.size());
+        g.put("all", Groups.all.size());
+        g.put("draw", Groups.draw.size());
+        g.put("sync", Groups.sync.size());
+        g.put("player", Groups.player.size());
+        Jval types = Jval.newObject();
+        for(Unit u : Groups.unit){
+            String key = u.team.name + ":" + u.type.name;
+            types.put(key, types.has(key) ? types.get(key).asInt() + 1 : 1);
+        }
+        g.add("unit_types", types);
+        return g;
+    }
 
     /** Runs the --steps script: what a person does after joining (chat commands, menu buttons, waiting for a reload). */
     static boolean runSteps(Engine engine, long deadline) throws Exception{
@@ -211,6 +240,7 @@ public class SpectateClient{
                         return false;
                     }
                 }
+                case "report" -> reports.add(report());
                 case "hud" -> {
                     end = System.currentTimeMillis() + 15_000;
                     while(!lastHud.contains(arg) && System.currentTimeMillis() < end && !disconnected){
@@ -242,7 +272,7 @@ public class SpectateClient{
                 }
                 default -> throw new IllegalArgumentException("unknown step " + step);
             }
-            synchronized(menuQueue){ menuMark = menuSeq; }
+            if(kv[0].equals("say") || kv[0].equals("menu")) synchronized(menuQueue){ menuMark = menuSeq; }
             if(disconnected){
                 notes.add("disconnected unexpectedly during '" + step + "': " + disconnectNote);
                 return false;

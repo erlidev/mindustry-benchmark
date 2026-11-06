@@ -327,6 +327,12 @@ def add_lobby_options(p: argparse.ArgumentParser, *, public_host_flag: str) -> N
         help="seconds after the last spectator left before a mirror stops",
     )
     p.add_argument("--mirror-xmx", default="512m", help="heap of each mirror JVM")
+    p.add_argument(
+        "--seek-budget",
+        type=float,
+        default=6.0,
+        help="seconds a seek may take replaying exactly (from tick 0 or from here) before it loads the nearest keyframe instead",
+    )
     p.add_argument("--debug", action="store_true", help="lobby/mirror debug output")
 
 

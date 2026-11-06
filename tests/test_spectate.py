@@ -145,52 +145,139 @@ def test_keyframes_carry_extras(episode_dir):
         assert int(ex["tick"]) == r["tick"]
 
 
-def test_jump_to_live_restores_the_keyframe_exactly_and_playback_continues(episode_dir, tmp_path):
-    """A forced reload (jump to live) restores the keyframe's extras: the reloaded world hashes exactly like the live keyframe.
+def _feed_log(episode_dir: Path, live: Path, lo: int, hi: int) -> None:
+    """Appends the turns lo < turn <= hi of a finished episode (rows, keyframes and their files) to a growing log."""
+    (live / "keyframes").mkdir(parents=True, exist_ok=True)
+    for row in _jsonl(episode_dir / "actions.jsonl"):
+        if lo < row["turn"] <= hi:
+            with open(live / "actions.jsonl", "a") as f:
+                f.write(json.dumps(row, separators=(",", ":")) + "\n")
+    for k in _jsonl(episode_dir / "keyframes.jsonl"):
+        if lo < k["turn"] <= hi:
+            for ext in (".msav", ".extras.json"):
+                n = k["file"].replace(".msav", ext)
+                shutil.copy(episode_dir / n, live / n)
+            with open(live / "keyframes.jsonl", "a") as f:
+                f.write(json.dumps(k, separators=(",", ":")) + "\n")
 
-    Later keyframes can still drift: the save omits transient state (bullets in flight, unit AI, conveyor item phases; STATUS 2026-11-05
-    determinism), so a busy episode is re-synced at keyframes; the mirror keeps playing to the end either way.
-    """
-    jump_turn = 60
+
+def _growing_log(episode_dir: Path, tmp_path: Path, upto: int) -> Path:
     live = tmp_path / "live"
-    (live / "keyframes").mkdir(parents=True)
+    live.mkdir()
     for n in ("episode.json", "initial.msav", "initial.extras.json"):
         if (episode_dir / n).exists():
             shutil.copy(episode_dir / n, live / n)
+    _feed_log(episode_dir, live, 0, upto)
+    return live
+
+
+def _seek(m: MirrorProcess, **cmd: Any) -> dict[str, Any]:
+    n = len(m.status().get("seeks", []))
+    m.send(**cmd)
+    s = m.wait_status(lambda s: len(s.get("seeks", [])) > n, 60, "the seek")
+    assert not s.get("error"), s["error"]
+    return s["seeks"][-1]
+
+
+def test_jump_to_live_replays_exactly_to_the_live_edge_and_playback_continues(episode_dir, tmp_path):
+    """Jump to live fast-forwards the mirror's own (exact) timeline to the newest logged row: no reload, every keyframe on the way verified.
+
+    (Before, it loaded the newest keyframe, which is a branch point: the save omits transient state, so later keyframes drifted.)
+    """
+    jump_turn = 60
+    live = _growing_log(episode_dir, tmp_path, jump_turn)
     actions = _jsonl(episode_dir / "actions.jsonl")
-    kframes = _jsonl(episode_dir / "keyframes.jsonl")
-    assert any(k["turn"] == jump_turn for k in kframes) and any(k["turn"] > jump_turn for k in kframes)
-
-    def feed(lo: int, hi: int) -> None:
-        for row in actions:
-            if lo < row["turn"] <= hi:
-                with open(live / "actions.jsonl", "a") as f:
-                    f.write(json.dumps(row, separators=(",", ":")) + "\n")
-        for k in kframes:
-            if lo < k["turn"] <= hi:
-                for ext in (".msav", ".extras.json"):
-                    n = k["file"].replace(".msav", ext)
-                    shutil.copy(episode_dir / n, live / n)
-                with open(live / "keyframes.jsonl", "a") as f:
-                    f.write(json.dumps(k, separators=(",", ":")) + "\n")
-
-    feed(0, jump_turn)
+    kframes = {k["turn"]: k for k in _jsonl(episode_dir / "keyframes.jsonl")}
+    assert jump_turn in kframes and any(t > jump_turn for t in kframes)
     with MirrorProcess(
         live, tmp_path / "m", free_port(), speed="max", start_paused=True, exit_at_end=True
     ) as m:
         m.wait_event("ready")
-        m.send(cmd="live")
-        s = m.wait_status(lambda s: s["turn"] >= jump_turn, 30, "the jump to the keyframe")
-        assert s["resync_log"][-1]["reason"] == "live" and s["resync_log"][-1]["turn"] == jump_turn
-        assert s["resync_log"][-1]["extras"] and s["resync_log"][-1]["hash_exact"], s["resync_log"]
-        feed(jump_turn, len(actions) + 1)
+        e = _seek(m, cmd="live")
+        assert e["method"] == "continue" and e["exact"] and e["landed_turn"] == jump_turn
+        assert e["keyframes_checked"] == 6 and e["keyframes_ok"] == 6, e
+        assert e["hash"] == kframes[jump_turn]["state_hash"]
+        s = m.status()
+        assert s["resyncs"] == 0 and s["exact_timeline"]
+        _feed_log(episode_dir, live, jump_turn, len(actions) + 1)
         shutil.copy(episode_dir / "metrics.json", live / "metrics.json")
         m.send(cmd="pause", value=False)
         s = m.wait_status(lambda s: s["state"] == "ended", 90, "the end of the replay")
-    assert len([c for c in s["checks"] if c["turn"] > jump_turn]) >= 5, s[
-        "checks"
-    ]  # every later keyframe was still compared
-    assert s["tick"] > 0 and s["state"] == "ended"
+    assert s["resyncs"] == 0 and s["keyframes_ok"] == s["keyframes_checked"] >= 12, s["checks"]
+    metrics = json.loads((episode_dir / "metrics.json").read_text())
+    assert s["state_hash"] == metrics["outcome"]["final_state_hash"]
+
+
+def test_seek_backward_and_forward_lands_on_the_exact_state(episode_dir, tmp_path):
+    kf = {k["turn"]: k for k in _jsonl(episode_dir / "keyframes.jsonl")}
+    with MirrorProcess(
+        episode_dir, tmp_path / "m", free_port(), speed="max", start_paused=True, idle_exit=30
+    ) as m:
+        m.wait_event("ready")
+        # forward onto a keyframe: the hash is the live game's hash for that turn
+        e = _seek(m, cmd="seek_turn", turn=40)
+        assert (e["method"], e["landed_turn"], e["landed_tick"]) == ("continue", 40, kf[40]["tick"])
+        assert e["hash"] == kf[40]["state_hash"] and e["keyframes_ok"] == e["keyframes_checked"] == 4
+        # mid-turn tick, reached by continuing from the start of the episode...
+        t_mid = kf[40]["tick"] + 777
+        e1 = _seek(m, cmd="seek", tick=t_mid)
+        assert e1["landed_tick"] == t_mid and e1["method"] == "continue" and e1["exact"]
+        ahead = _seek(m, cmd="seek_turn", turn=120)  # far ahead
+        assert ahead["hash"] == kf[120]["state_hash"]
+        # ...and backward from near the end (the mirror replays from tick 0 within its budget): the same bits
+        back = _seek(m, cmd="seek", tick=t_mid)
+        assert back["method"] == "replay0" and back["exact"]
+        assert back["hash"] == e1["hash"], (back, e1)
+        assert back["ms"] < 3000
+        # backward onto a keyframe again
+        e3 = _seek(m, cmd="seek_turn", turn=20)
+        assert e3["hash"] == kf[20]["state_hash"]
+        s = m.status()
+    assert s["resyncs"] == 0 and s["exact_timeline"]
+
+
+def test_keyframe_seek_is_a_hash_exact_but_approximate_branch(episode_dir, tmp_path):
+    """With no exact-replay budget the nearest keyframe is loaded: its own state is exact, what follows is a branch (flagged)."""
+    kf = {k["turn"]: k for k in _jsonl(episode_dir / "keyframes.jsonl")}
+    with MirrorProcess(
+        episode_dir, tmp_path / "m", free_port(), speed="max", start_paused=True, idle_exit=30, seek_budget=0
+    ) as m:
+        m.wait_event("ready")
+        e = _seek(m, cmd="seek_turn", turn=70)
+        assert e["method"] == "keyframe" and e["keyframe_turn"] == 70 and e["keyframe_hash_exact"], e
+        assert e["hash"] == kf[70]["state_hash"] and not e["exact"]
+        e2 = _seek(m, cmd="seek", tick=kf[70]["tick"] + 500)  # forward: continues on the branch
+        assert e2["method"] == "continue" and e2["landed_tick"] == kf[70]["tick"] + 500 and not e2["exact"]
+        e2 = _seek(m, cmd="seek", tick=kf[70]["tick"] - 100)  # backward: the previous keyframe
+        assert (
+            e2["method"] == "keyframe"
+            and e2["keyframe_turn"] == 60
+            and e2["landed_tick"] == kf[70]["tick"] - 100
+        )
+        s = m.status()
+        assert not s["exact_timeline"]
+        # asking for the start goes back to the exact timeline
+        e3 = _seek(m, cmd="seek", tick=0)
+        assert e3["method"] == "replay0" and e3["exact"]
+        assert m.status()["exact_timeline"]
+
+
+def test_running_episode_opens_at_the_live_edge_and_seeks_clamp_to_it(episode_dir, tmp_path):
+    live = _growing_log(episode_dir, tmp_path, 50)
+    kf = {k["turn"]: k for k in _jsonl(episode_dir / "keyframes.jsonl")}
+    with MirrorProcess(live, tmp_path / "m", free_port(), speed="1", start="live", start_paused=True) as m:
+        m.wait_event("ready")
+        s = m.wait_status(lambda s: s["seeks"], 30, "the start at the live edge")
+        assert (
+            s["seeks"][0]["landed_turn"] == 50
+            and s["seeks"][0]["hash"] == kf[50]["state_hash"]
+            and s["turn"] == 50
+        )
+        e = _seek(m, cmd="seek_turn", turn=5)
+        assert e["landed_turn"] == 5 and e["method"] == "replay0"
+        e = _seek(m, cmd="seek_turn", turn=999)  # beyond the log: the live edge
+        assert e["landed_turn"] == 50 and e["hash"] == kf[50]["state_hash"]
+        assert m.status()["live_turn"] == 50 and not m.status()["log_finished"]
 
 
 def test_spectator_sees_the_mirror_and_cannot_touch_the_game(episode_dir, tmp_path):
@@ -241,7 +328,7 @@ def test_spectator_sees_the_mirror_and_cannot_touch_the_game(episode_dir, tmp_pa
 
 
 def test_controls_menu_changes_playback_for_everyone_and_jump_to_live(episode_dir, tmp_path):
-    kf_last = _jsonl(episode_dir / "keyframes.jsonl")[-1]
+    last_row = _jsonl(episode_dir / "actions.jsonl")[-1]
     with MirrorProcess(
         episode_dir, tmp_path / "m", free_port(), speed="1", start_paused=True, idle_exit=5
     ) as m:
@@ -250,7 +337,7 @@ def test_controls_menu_changes_playback_for_everyone_and_jump_to_live(episode_di
             "--port",
             str(m.port),
             "--controls-pick",
-            "1",
+            "2",
             "--stay",
             "2",
             "--timeout",
@@ -264,7 +351,7 @@ def test_controls_menu_changes_playback_for_everyone_and_jump_to_live(episode_di
             "--port",
             str(m.port),
             "--controls-pick",
-            "4",
+            "14",
             "--worlds",
             "2",
             "--stay",
@@ -273,11 +360,11 @@ def test_controls_menu_changes_playback_for_everyone_and_jump_to_live(episode_di
             "40",
             log=tmp_path / "c2.log",
         )  # jump to live
-        s = m.wait_status(lambda s: s["turn"] >= kf_last["turn"], 20, "the latest keyframe")
-    assert s["resync_log"][-1]["reason"] == "live" and s["resync_log"][-1]["turn"] == kf_last["turn"]
+        s = m.wait_status(lambda s: s["turn"] >= last_row["turn"], 20, "the live edge")
+    assert s["seeks"][-1]["landed_tick"] == last_row["tick_after"] and s["seeks"][-1]["exact"]
     assert (
-        len(r2["worlds"]) == 2 and r2["worlds"][1]["tick"] == kf_last["tick"]
-    )  # the client was sent the keyframe world
+        len(r2["worlds"]) == 2 and r2["worlds"][1]["tick"] == last_row["tick_after"]
+    )  # the client was sent the world at the live edge
 
 
 def test_jump_to_live_keeps_the_client_connected(episode_dir, tmp_path):
@@ -303,7 +390,7 @@ def test_jump_to_live_keeps_the_client_connected(episode_dir, tmp_path):
         s = m.status()
         assert m.proc.poll() is None, "the mirror exited while a spectator was connected"
     assert r["exit_code"] == 0 and r["connected_at_end"] and not r["disconnected"], r["notes"]
-    assert len(r["worlds"]) == 2 and s["resync_log"][-1]["reason"] == "live" and s["spectators"] == 1
+    assert len(r["worlds"]) == 2 and s["seeks"][-1]["landed_turn"] > 0
     assert r["entity_snapshots"] > 20  # snapshots kept flowing into the reloaded world
 
 
@@ -358,8 +445,8 @@ def test_lobby_discovery_menu_redirect_and_mirror_world(episode_dir, tmp_path):
     assert (
         "survival/ground-zero-15" in label
         and "reference" in label
-        and "wave 15" in label
-        and "finished" in label
+        and "wave 15/15" in label
+        and "won" in label
     )
     # redirect to the mirror, which sent the world of the episode
     assert len(r["redirects"]) == 1 and r["redirects"][0]["port"] != port
