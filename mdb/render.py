@@ -324,6 +324,18 @@ def r_find_ores(d: dict[str, Any]) -> str:
 
 
 def r_list_buildings(d: dict[str, Any]) -> str:
+    if "plans" in d:  # detail=ghosts: rebuild plans of destroyed blocks
+        out = [
+            f"{d.get('team')}: {d['total']} rebuild plans"
+            + (f" (showing {len(d['plans'])}, next cursor {d['next']})" if d.get("next") else "")
+        ]
+        out += [
+            f"{p['block']} ({p['x']},{p['y']})" + (f" rot {p['rot']}" if "rot" in p else "")
+            for p in d["plans"]
+        ]
+        if d.get("note"):
+            out.append(d["note"])
+        return "\n".join(out)
     if "by_block" in d:
         return f"{d.get('team')}: {d['total']} buildings: " + ", ".join(
             f"{n}x {b}" for b, n in d["by_block"].items()

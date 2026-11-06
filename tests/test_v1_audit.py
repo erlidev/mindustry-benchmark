@@ -315,3 +315,25 @@ def test_episode_create_flags_record_a_self_reported_setup(make):
     ep.abort()
     assert ep.result["declared"]["web"] == "off"
     assert json.loads((ep.run_dir / "metrics.json").read_text())["declared"]["track"] == "self_reported"
+
+
+def test_rebuild_plans_can_be_listed_and_cleared(make):
+    w = FakeWorker()
+    w.rpc_team_plans = lambda p: {  # type: ignore[attr-defined]
+        "team": "sharded",
+        "total": 1,
+        "plans": [{"block": "duo", "x": 3, "y": 4}],
+    }
+    ep = make(worker=w)
+    call(ep, "get_briefing")
+    r = call(ep, "list_buildings", detail="ghosts")
+    assert (
+        r.data["plans"] == [{"block": "duo", "x": 3, "y": 4}]
+        and "1 rebuild plans" in r.text
+        and "duo (3,4)" in r.text
+    )
+    out = call(ep, "cancel_plans", ghosts=True).data
+    assert out["queued"] == 2
+    call(ep, "wait", max_ticks=30)
+    assert [a["type"] for a in w.applied] == ["cancel_plans", "clear_team_plans"]
+    assert call(ep, "cancel_plans").data["queued"] == 1  # without ghosts only the builder's queue

@@ -683,6 +683,9 @@ class Episode:
         }
         if "near" in p:
             p["near"] = _pt(p["near"])
+        if args.get("detail") == "ghosts":  # the team's rebuild plans (TeamData.plans), spec "Rebuild plans"
+            gp = {k: p[k] for k in ("team", "slot", "limit", "cursor") if k in p}
+            return self.worker.call("team_plans", gp)
         r = mark_text_config(self.worker.call("list_buildings", p))
         if args.get("detail", "brief") == "brief" and "buildings" in r:
             r["buildings"], runs = merge_runs(r["buildings"])
@@ -883,7 +886,11 @@ class Episode:
     def _t_cancel_plans(self, slot: Slot, a: dict[str, Any]) -> dict[str, Any]:
         act = self._rect_action("cancel_plans", a)
         dropped = _cancel_pending(slot, act)
-        out = self._single(slot, "cancel_plans", act, "cancel plans")
+        acts, descs = [act], ["cancel plans"]
+        if a.get("ghosts"):  # also the team's queued rebuilds of destroyed blocks (InputHandler.deletePlans)
+            acts.append(self._rect_action("clear_team_plans", a))
+            descs.append("clear rebuild plans")
+        out = self._queue(slot, "cancel_plans", acts, descs)
         out["cancelled_pending"] = dropped
         return out
 

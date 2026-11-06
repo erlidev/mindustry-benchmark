@@ -252,7 +252,7 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "list_buildings",
-        "Your buildings (team=enemy for the wave team). Filter by block, rect, near+radius, status. detail: brief (default), full, count (totals by block). hp is a 0-1 fraction; identical adjacent tiles are merged into runs. Page with cursor.",
+        "Your buildings (team=enemy for the wave team). Filter by block, rect, near+radius, status. detail: brief (default), full, count (totals by block), ghosts (rebuild plans of destroyed blocks; clear with cancel_plans ghosts=true). hp is a 0-1 fraction; identical adjacent tiles are merged into runs. Page with cursor.",
         _obj(
             {
                 "team": _s("default: your team; enemy = wave team"),
@@ -261,7 +261,7 @@ TOOLS: tuple[ToolDef, ...] = (
                 "near": POINT,
                 "radius": _n("default 10 with near"),
                 "status": _s("e.g. active, noInput, noOutput"),
-                "detail": _s(enum=["brief", "full", "count"]),
+                "detail": _s(enum=["brief", "full", "count", "ghosts"]),
                 "limit": _i("default 50, max 500"),
                 "cursor": _i("from `next` of the previous page"),
             }
@@ -396,8 +396,8 @@ TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "cancel_plans",
-        "Cancel build plans in the rectangle (x,y)-(x2,y2), or all: pending ones now, the builder's queue at the next wait.",
-        _obj({"x": X, "y": Y, "x2": _i(), "y2": _i()}),
+        "Cancel build plans in the rectangle (x,y)-(x2,y2), or all: pending ones now, the builder's queue at the next wait. ghosts=true also clears the team's rebuild plans of destroyed blocks.",
+        _obj({"x": X, "y": Y, "x2": _i(), "y2": _i(), "ghosts": _b()}),
         _ACTION_OUT,
         "action",
         mutating=True,
