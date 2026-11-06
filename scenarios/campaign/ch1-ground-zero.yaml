@@ -1,0 +1,31 @@
+id: campaign/ch1-ground-zero
+title: Campaign chapter 1 - Ground Zero to Frozen Forest
+pack: dev
+map: serpulo
+mode: campaign
+# Fresh data directory. Goal: capture Ground Zero, research the blocks the next sector asks for, and establish a base on
+# Frozen Forest by launching there.
+campaign:
+  planet: serpulo
+  ladder: [groundZero]
+  reach: [frozenForest]
+  tech: [mechanical-drill, conveyor, junction, router, duo, scatter]
+  weights: {ladder: 0.5, reach: 0.25, tech: 0.25}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 216000       # 60 game minutes
+  max_turns: 400
+  max_tool_calls: 4000
+  max_wait_ticks: 7200
+  default_wait_ticks: 600
+scoring:
+  metric: campaign
+  target: 1
+knowledge_tools: true
+show_objectives: true
+briefing: |
+  Chapter 1 of the Serpulo campaign. You start on Ground Zero with an empty core and nothing researched. Capture the sector
+  (survive its 10 waves), research junction and router (Frozen Forest needs them), then launch to Frozen Forest.
+  Start by mining copper by hand (mine); the map's objectives (get_status) walk you through the basics.

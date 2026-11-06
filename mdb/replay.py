@@ -54,6 +54,10 @@ def replay_episode(
         json.loads((run_dir / "metrics.json").read_text()) if (run_dir / "metrics.json").is_file() else None
     )
     scenario = parse_scenario(ep["scenario"], str(run_dir / "episode.json"))
+    if scenario.mode == "campaign":  # whole-campaign worlds: mdb/campaign_replay.py
+        from .campaign_replay import replay_campaign
+
+        return replay_campaign(run_dir, ep, scenario, metrics, jvm_args, log, worker)
     rows = _jsonl(run_dir / "actions.jsonl")
     keyframes = {k["turn"]: k for k in _jsonl(run_dir / "keyframes.jsonl")}
     checks: list[dict[str, Any]] = []

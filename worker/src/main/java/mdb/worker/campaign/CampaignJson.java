@@ -91,7 +91,7 @@ public final class CampaignJson{
             if(!s.hasBase()) continue;
             ItemSeq items = s.items();
             Jval b = Jx.obj("sector", sid(s), "id", s.id, "core", core(s), "playing", s.isBeingPlayed() ? true : null,
-                "captured", s.isCaptured() ? true : null, "attacked", s.isAttacked() && !s.isCaptured() ? true : null);
+                "captured", s.isCaptured() ? true : null, "waves", s.isAttacked() && !s.isCaptured() ? true : null);
             b.add("items", items(items));
             Jval rate = Jval.newObject();
             s.info.production.each((item, stat) -> {

@@ -1,0 +1,31 @@
+id: campaign/serpulo-full
+title: Serpulo campaign - the whole ladder
+pack: dev
+map: serpulo
+mode: campaign
+# Fresh data directory (no research, no saves); the worker starts the campaign on groundZero exactly as a new game does.
+# Score: 0.8 x the captured share of the 29 named sectors (weighted by difficulty) + 0.2 x the researched share of the tech tree.
+campaign:
+  planet: serpulo
+  ladder: all
+  tech: all
+  weights: {ladder: 0.8, tech: 0.2}
+slots:
+  - {team: sharded, role: commander, tools: default}
+timing:
+  mode: lockstep
+  max_ticks: 4320000      # 20 game hours of campaign time (all sectors together)
+  max_turns: 3000
+  max_tool_calls: 30000
+  max_wait_ticks: 7200
+  default_wait_ticks: 600
+scoring:
+  metric: campaign
+  target: 1
+knowledge_tools: true
+show_objectives: true
+briefing: |
+  You play the real Serpulo campaign, starting on Ground Zero with an empty core and nothing researched. Capture sectors
+  (survive their waves, or destroy their enemy bases), research the tech tree, and launch to new sectors. The game is paused
+  between your calls; a sector you leave stays as you left it and its drills keep producing for the research pool.
+  Start: mine copper by hand (mine), research the mechanical drill and conveyor with research(), then build.

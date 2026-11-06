@@ -233,6 +233,10 @@ def score_episode(scenario: Scenario, outcome: dict[str, Any]) -> dict[str, Any]
 def objective_text(scenario: Scenario) -> str:
     """One-paragraph statement of the goal and the score, shown in ``get_briefing`` (rules enforced by the API, not here)."""
     sc = scenario.scoring
+    if sc.metric == "campaign":
+        from .campaign import objective_text as campaign_objective
+
+        return campaign_objective(scenario)
     if sc.metric == "waves_survived":
         t = int(sc.target)
         return (

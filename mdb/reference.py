@@ -563,6 +563,9 @@ class Ctx:
     def __init__(self, rules: dict[str, Any] | None = None, campaign: bool = False):
         self.rules = rules or {}
         self.campaign = campaign
+        self.unlocked: set[str] | None = (
+            None  # campaign episodes: names of unlocked content (buildable_now honours it)
+        )
 
 
 def call(tool: str, args: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
@@ -708,6 +711,7 @@ def _match_filter(r: dict[str, Any], tokens: list[str], ctx: Ctx) -> bool:
                 and r.get("vis") == "shown"
                 and r.get("_planet", "serpulo") != "erekir"
                 and r["name"] not in banned
+                and (ctx.unlocked is None or r["name"] in ctx.unlocked)
                 and (not isinstance(white, list) or r["name"] in white)
             )
             if not ok:

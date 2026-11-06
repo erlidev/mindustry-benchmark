@@ -1,0 +1,7 @@
+# Serpulo campaign scenarios (mode: campaign; spec "Campaign mode"). Chapters start from a fresh data directory or a published
+# checkpoint (scenarios/checkpoints/); the full campaign is the long-horizon scenario.
+id: campaign-v1
+title: Serpulo campaign set
+scenarios:
+  - campaign/ch1-ground-zero
+  - campaign/serpulo-full

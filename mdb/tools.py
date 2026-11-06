@@ -91,6 +91,10 @@ UNTIL = _obj(
         "power_balance_below": _n("power/s"),
         "objective_completed": _b(),
         "team_message": _b(),
+        "research_affordable": {
+            "description": "campaign: true = any research node becomes affordable, or a node name",
+            "oneOf": [_b(), _s()],
+        },
     },
     desc="stop early when one fires",
 )
@@ -512,7 +516,10 @@ from .reference_tools import REFERENCE_TOOL_NAMES, REFERENCE_TOOLS  # noqa: E402
 
 TOOLS = TOOLS + REFERENCE_TOOLS
 
-TOOL_BY_NAME = {t.name: t for t in TOOLS}
+# Campaign tools (mdb/campaign_tools.py) are known to the service (validation, annotations) but listed to agents only in campaign episodes.
+from .campaign_tools import CAMPAIGN_TOOL_NAMES, CAMPAIGN_TOOLS  # noqa: E402
+
+TOOL_BY_NAME = {t.name: t for t in TOOLS + CAMPAIGN_TOOLS}
 
 
 # ---------------------------------------------------------------- wire form (what tools/list sends)
@@ -565,7 +572,7 @@ _READ_ONLY = frozenset(
         "search_reference", "recipe_graph", "compare", "rules_summary",
     }
 )  # fmt: skip
-_DESTRUCTIVE = frozenset({"resign", "deconstruct", "notes_write"})
+_DESTRUCTIVE = frozenset({"resign", "deconstruct", "notes_write", "launch"})
 _IDEMPOTENT = frozenset(
     {
         "get_briefing",
@@ -582,6 +589,7 @@ _IDEMPOTENT = frozenset(
 def annotations_for(name: str) -> dict[str, bool]:
     a: dict[str, bool] = {}
     if name in _READ_ONLY:
+        "campaign_overview", "sector_info", "tech_tree",
         a["readOnlyHint"] = True
     else:
         if name not in _DESTRUCTIVE:

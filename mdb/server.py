@@ -33,6 +33,7 @@ from .manager import EpisodeManager
 from .mcp_protocol import DEFAULT_MODE, ProtocolGate, check_mode
 from .mcp_resources import TEMPLATES, fixed_resources, resolve
 from .scenario import ScenarioError, list_scenarios
+from .campaign_tools import CAMPAIGN_TOOLS
 from .tools import TOOLS, annotations_for, wire_input_schema, wire_output_schema
 
 log = logging.getLogger("mdb.server")
@@ -64,8 +65,9 @@ def to_mcp_result(res: ToolResult) -> types.CallToolResult:
     return types.CallToolResult(content=content, structured_content=res.data, is_error=res.is_error)
 
 
-def mcp_tools() -> list[types.Tool]:
-    """The tool list as sent on the wire: compact schemas plus annotations (see ``mdb.tools.wire_*``)."""
+def mcp_tools(campaign: bool = False) -> list[types.Tool]:
+    """The tool list as sent on the wire: compact schemas plus annotations (see ``mdb.tools.wire_*``).
+    ``campaign``: also the campaign tools (listed only to campaign episodes)."""
     return [
         types.Tool(
             name=t.name,
@@ -74,7 +76,7 @@ def mcp_tools() -> list[types.Tool]:
             output_schema=wire_output_schema(t.output_schema),
             annotations=types.ToolAnnotations(**{_SNAKE[k]: v for k, v in annotations_for(t.name).items()}),
         )
-        for t in TOOLS
+        for t in (TOOLS + CAMPAIGN_TOOLS if campaign else TOOLS)
     ]
 
 
@@ -91,6 +93,7 @@ _CACHE = CacheHint(ttl_ms=3_600_000, scope="private")
 
 def build_mcp_server(manager: EpisodeManager, protocol: str = DEFAULT_MODE) -> Server:
     tools = mcp_tools()
+    campaign_tools = mcp_tools(campaign=True)
     fixed = fixed_resources()
     resources = [
         types.Resource(uri=u, name=n, description=d, mime_type="text/plain") for u, n, d, _t, _a in fixed
@@ -110,6 +113,10 @@ def build_mcp_server(manager: EpisodeManager, protocol: str = DEFAULT_MODE) -> S
         return bearer(req.headers) if req is not None else None
 
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+        token = slot_token(ctx)
+        found = manager.resolve(token) if token else None
+        if found is not None and found[0].scenario.mode == "campaign":
+            return types.ListToolsResult(tools=campaign_tools)
         return types.ListToolsResult(tools=tools)
 
     async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:

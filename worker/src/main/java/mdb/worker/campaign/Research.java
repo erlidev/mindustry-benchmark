@@ -55,6 +55,21 @@ public final class Research{
         return total;
     }
 
+    /** Names of the researchable nodes whose remaining cost the pool covers completely (the {@code research_affordable} wait condition). */
+    public static java.util.Set<String> affordableNodes(){
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        ItemSeq pooled = pooled();
+        for(TechNode n : serpuloNodes()){
+            if(n.requirements.length == 0 || !researchable(n)) continue;
+            boolean ok = true;
+            for(int i = 0; i < n.requirements.length && ok; i++){
+                ok = pooled.get(n.requirements[i].item) >= n.requirements[i].amount - n.finishedRequirements[i].amount;
+            }
+            if(ok) out.add(n.content.name);
+        }
+        return out;
+    }
+
     /** Dialog rule {@code selectable}: already unlocked or every objective complete. */
     public static boolean selectable(TechNode node){
         return node.content.unlockedHost() || !node.objectives.contains(o -> !o.complete());

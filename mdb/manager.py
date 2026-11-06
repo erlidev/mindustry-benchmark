@@ -87,7 +87,11 @@ class EpisodeManager:
                 )
             stamp = time.strftime("%m%d-%H%M%S")
             eid = f"{re.sub(r'[^A-Za-z0-9]+', '-', sc.id.split('/')[-1])}-s{seed}-{stamp}-{secrets.token_hex(2)}"
-            ep = Episode(
+            if sc.mode == "campaign":
+                from .campaign import CampaignEpisode as episode_class
+            else:
+                episode_class = Episode
+            ep = episode_class(
                 eid, sc, seed, self.runs_dir / eid, worker_factory=self.worker_factory, extra_info=extra_info
             )
             ep.mcp_mode = self.mcp_mode

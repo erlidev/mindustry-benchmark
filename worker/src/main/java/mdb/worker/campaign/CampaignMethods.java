@@ -6,6 +6,8 @@ import mdb.worker.*;
 import mindustry.content.*;
 import mindustry.content.TechTree.*;
 import mindustry.type.*;
+import mindustry.gen.*;
+import mindustry.world.*;
 
 import static mindustry.Vars.*;
 
@@ -104,6 +106,45 @@ public final class CampaignMethods{
             return r;
         });
 
+        // Manual mining with the player's unit (a human taps an ore tile; the game has no other way to get the first copper).
+        rpc.register("mine", p -> {
+            require();
+            engine.requireGame();
+            var slot = GameplayMethods.players.require((int)p.integer("slot", 0));
+            Unit u = slot.player.unit();
+            if(u == null || !u.isValid()) throw RpcException.app("unit_dead", "your builder is dead; wait for it to respawn");
+            if(!p.has("x") || !p.has("y")){
+                u.mineTile = null;
+                return Jx.obj("mining", false);
+            }
+            int x = (int)p.integer("x", 0), y = (int)p.integer("y", 0);
+            Tile t = world.tile(x, y);
+            if(t == null) throw RpcException.app("out_of_bounds", "(" + x + "," + y + ") is outside the map");
+            if(!u.canMine()) throw RpcException.app("not_permitted", u.type.name + " cannot mine");
+            Item item = u.getMineResult(t);
+            if(item == null){
+                Item drop = t.block() == Blocks.air ? t.drop() : null;
+                String why = drop != null && !u.canMine(drop) ? drop.name + " is too hard for " + u.type.name + " (mine tier " + u.type.mineTier + ", hardness " + drop.hardness + ")"
+                    : t.block() != Blocks.air ? "there is a " + t.block().name + " on that tile" : "no ore on that tile";
+                throw RpcException.app("not_mineable", "(" + x + "," + y + "): " + why + "; find_ores shows ore tiles");
+            }
+            float dist = u.dst(t.worldx(), t.worldy()) / tilesize;
+            if(!u.within(t.worldx(), t.worldy(), u.type.mineRange)){
+                throw RpcException.app("out_of_range", "(" + x + "," + y + ") is " + Jx.r2(dist) + " tiles away; mining reach is " + Jx.r2(u.type.mineRange / tilesize) + " tiles: move_unit closer first");
+            }
+            u.mineTile = t;
+            float perItem = (50f + (u.type.mineHardnessScaling ? item.hardness * 15f : 15f)) / (u.type.mineSpeed * state.rules.unitMineSpeed(u.team()));
+            return Jx.obj("mining", true, "item", item.name, "per_min", Jx.r2(3600f / perItem));
+        });
+
+        rpc.register("mine_status", p -> {
+            if(!engine.hasGame()) return Jx.obj("mining", false);
+            var slot = GameplayMethods.players.get((int)p.integer("slot", 0));
+            Unit u = slot == null ? null : slot.player.unit();
+            if(u == null || u.mineTile == null) return Jx.obj("mining", false);
+            return Jx.obj("mining", true, "item", u.getMineResult(u.mineTile) == null ? null : u.getMineResult(u.mineTile).name, "x", u.mineTile.x, "y", u.mineTile.y);
+        });
+
         rpc.register("campaign_flush", p -> {
             require();
             engine.requireGame();
@@ -123,7 +164,32 @@ public final class CampaignMethods{
 
         rpc.register("campaign_score", p -> {
             require();
-            return CampaignJson.score();
+            Jval r = CampaignJson.score();
+            Jval nodes = p.raw("nodes");
+            if(nodes != null && nodes.isArray()){
+                Jval u = Jval.newObject();
+                for(Jval n : nodes.asArray()){
+                    TechNode node = Research.find(n.asString());
+                    u.put(n.asString(), node != null && node.content.unlockedHost());
+                }
+                r.add("nodes", u);
+            }
+            return r;
+        });
+
+        // unlocked / researchable names for the reference tools (lookup, list_content)
+        rpc.register("tech_flags", p -> {
+            require();
+            Jval unlocked = Jval.newArray(), researchable = Jval.newArray();
+            for(var type : new mindustry.ctype.ContentType[]{mindustry.ctype.ContentType.block, mindustry.ctype.ContentType.unit, mindustry.ctype.ContentType.item, mindustry.ctype.ContentType.liquid, mindustry.ctype.ContentType.sector}){
+                for(mindustry.ctype.Content c : content.getBy(type)){
+                    if(c instanceof mindustry.ctype.UnlockableContent u && u.unlockedHost()) unlocked.add(u.name);
+                }
+            }
+            for(TechNode n : Research.serpuloNodes()){
+                if(!n.content.unlockedHost() && Research.researchable(n)) researchable.add(n.content.name);
+            }
+            return Jx.obj("unlocked", unlocked, "researchable", researchable);
         });
     }
 

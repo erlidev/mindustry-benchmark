@@ -35,8 +35,10 @@ def test_pack_composition():
     assert fam == {"lab", "survival", "attack"}
     assert sum(p.startswith("lab/") for p in PACK) >= 4
     assert sum(p.startswith("survival/") for p in PACK) >= 4
-    assert sum(p.startswith("attack/") for p in PACK) >= 2
-    assert set(PACK) == set(list_scenarios(SCENARIO_DIR))
+    assert sum(p.startswith("attack/") for p in EASY) >= 2
+    assert len(HARD) >= 2 and all(p.startswith("attack/") for p in HARD) and not set(HARD) & set(EASY)
+    # campaign scenarios are their own family (set campaign-v1, tests/test_campaign.py)
+    assert set(PACK) == {x for x in list_scenarios(SCENARIO_DIR) if not x.startswith("campaign/")}
 
 
 @pytest.mark.parametrize("sid", PACK)

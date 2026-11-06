@@ -33,6 +33,10 @@ public class StepConditions{
     private boolean powerBelow;
     private float powerBelowValue;
     private long tickAtLeast = -1;
+    /** Campaign: {@code research_affordable} (true = any newly affordable node, or a node name). */
+    private boolean researchAffordable;
+    private String researchNode;
+    private java.util.Set<String> affordableAtStart = java.util.Set.of();
     public Team team = Team.sharded;
 
     private int startWave;
@@ -91,9 +95,16 @@ public class StepConditions{
                     c.powerBelowValue = (float)v.asDouble();
                 }
                 case "tick_at_least" -> c.tickAtLeast = v.asLong();
+                case "research_affordable" -> {
+                    if(v.isString()){
+                        c.researchAffordable = true;
+                        c.researchNode = v.asString();
+                    }else c.researchAffordable = flag(e.key, v);
+                    if(c.researchAffordable && !mdb.worker.campaign.Campaign.enabled) throw RpcException.invalidParams("research_affordable is only available in campaign episodes");
+                }
                 default -> throw RpcException.invalidParams("unknown until condition '" + e.key + "'; valid: core_damaged, building_destroyed, "
                     + "building_damaged, unit_lost, enemy_near, wave_spawned, wave_in, build_queue_empty, item_at_least, power_balance_below, "
-                    + "objective_completed, team_message, tick_at_least (game_over and core_destroyed always apply)");
+                    + "objective_completed, team_message, tick_at_least, research_affordable (campaign only) (game_over and core_destroyed always apply)");
             }
         }
         return c;
@@ -116,6 +127,7 @@ public class StepConditions{
         prevWavetime = state.wavetime;
         prevPending = pendingObjectives();
         startMessages = mdb.worker.GameplayMethods.messages.all.size;
+        if(researchAffordable) affordableAtStart = mdb.worker.campaign.Research.affordableNodes();
         EventLog.start(team);
     }
 
@@ -179,6 +191,15 @@ public class StepConditions{
             if(core != null && core.items.get(itemKind) >= itemAmount){
                 EventLog.add(Jx.obj("type", "item_at_least", "tick", (long)state.tick, "item", itemKind.name, "amount", core.items.get(itemKind)));
                 reason = "item_at_least";
+            }
+        }
+        if(researchAffordable && reason == null && state.updateId % 60 == 0){
+            for(String n : mdb.worker.campaign.Research.affordableNodes()){
+                if(researchNode != null ? n.equals(researchNode) : !affordableAtStart.contains(n)){
+                    EventLog.add(Jx.obj("type", "research_affordable", "tick", (long)state.tick, "node", n));
+                    reason = "research_affordable";
+                    break;
+                }
             }
         }
         if(powerBelow && reason == null){

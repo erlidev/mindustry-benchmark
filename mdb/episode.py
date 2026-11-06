@@ -944,7 +944,7 @@ class Episode:
             e.get("type") in ("built", "deconstructed") for e in events
         )
         status = self._digest(slot, full=False, events=events, building=building)
-        if over:
+        if over and self._ends_on_game_over():
             self._finish("game_over")
         elif self.turns_done >= self.t.max_turns:
             self._finish("turn_limit")
@@ -1065,6 +1065,10 @@ class Episode:
         # sections shown only when they changed since the last report (or on full)
         for key, val in (
             ("next_waves", d.get("next_waves")),
+    def _ends_on_game_over(self) -> bool:
+        """Whether the engine's game over ends the episode (False for campaign episodes: a lost sector is not the end)."""
+        return True
+
             ("power", d.get("power")),
             ("units", d.get("units")),
             ("objectives", d.get("objectives") if self.scenario.show_objectives else None),

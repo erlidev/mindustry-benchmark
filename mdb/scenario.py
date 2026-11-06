@@ -24,10 +24,10 @@ SCENARIO_DIR = REPO_ROOT / "scenarios"
 # maps/, sets/, baselines.json). Ids must be unique across roots; the public root wins on a clash.
 PRIVATE_ENV = "MDB_PRIVATE_SCENARIOS"
 
-MODES = ("survival", "attack", "pvp", "sandbox")
+MODES = ("survival", "attack", "pvp", "sandbox", "campaign")
 # waves_survived: survival; attack: win + speed, partial credit = enemy core health removed; item_rate: items delivered
 # to the cores per game minute over the last window; power_rate: mean power produced over the last window.
-METRICS = ("waves_survived", "attack", "item_rate", "power_rate")
+METRICS = ("waves_survived", "attack", "item_rate", "power_rate", "campaign")
 PACKS = ("dev", "private")
 BASELINES_FILE = "baselines.json"
 
@@ -92,6 +92,7 @@ class Scenario:
     pack: str = "dev"  # "dev": the public development pack; "private": the operator's private pack
     map_file: str = ""  # absolute path of a custom .msav (map: maps/<name>.msav), resolved at load
     map_sha256: str = ""
+    campaign: dict[str, Any] = field(default_factory=dict)  # mode "campaign": see mdb/campaign.py
     path: str = ""
 
     def to_json(self) -> dict[str, Any]:
@@ -150,6 +151,7 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
             "pack",
             "map_file",
             "map_sha256",
+            "campaign",
         },
     )
     for req in ("id", "map"):
@@ -273,6 +275,16 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         reference=None if ref is None else _num("scoring.reference", ref, 0, 1e9, integer=False),
     )
 
+    campaign: dict[str, Any] = {}
+    if mode == "campaign":
+        from .campaign import parse_spec
+
+        if metric != "campaign":
+            raise ScenarioError("scenario.scoring.metric: campaign scenarios use metric: campaign")
+        campaign = parse_spec(data.get("campaign"))
+    elif metric == "campaign" or data.get("campaign"):
+        raise ScenarioError("scenario.campaign / metric campaign need mode: campaign")
+
     map_name = data["map"]
     if not map_name.endswith(".msav"):
         map_name = map_name.split("/")[
@@ -294,6 +306,7 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         pack=pack,
         map_file=str(data.get("map_file", "")),
         map_sha256=str(data.get("map_sha256", "")),
+        campaign=campaign,
         path=path,
     )
 
@@ -386,4 +399,13 @@ def load_scenario(ref: str | Path, root: Path | None = None) -> Scenario:
             if "reference" not in sc and b.get("reference"):
                 sc["reference"] = b["reference"]["mean"]
             data["scoring"] = sc
+        camp = data.get("campaign")
+        if data.get("mode") == "campaign" and isinstance(camp, dict) and camp.get("checkpoint"):
+            from .campaign import checkpoint_sha256
+
+            cp = (base / str(camp["checkpoint"])).resolve()
+            if not cp.is_dir():
+                raise ScenarioError(f"{p}: campaign.checkpoint {camp['checkpoint']} not found under {base}")
+            camp = {**camp, "checkpoint_dir": str(cp), "checkpoint_sha256": checkpoint_sha256(cp)}
+            data["campaign"] = camp
     return parse_scenario(data, str(p))
