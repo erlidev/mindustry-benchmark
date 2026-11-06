@@ -70,15 +70,15 @@ def lobby_command(
     return java_command(MAIN, args, xmx=lobby_xmx, debug=debug)
 
 
-def cmd_spectate(args: Any) -> int:
+def start_lobby(args: Any, runs: Path, *, public_host: str | None = None) -> subprocess.Popen[bytes]:
+    """Starts the lobby JVM for ``runs`` (shared by ``mdb spectate`` and ``mdb serve --spectate``)."""
     if not worker_built():
         sys.exit("the engine/worker is not built; run engine/scripts/bootstrap.sh")
-    runs = Path(args.runs).resolve()
     runs.mkdir(parents=True, exist_ok=True)
     cmd = lobby_command(
         runs,
         port=args.lobby_port,
-        public_host=args.public_host,
+        public_host=public_host,
         mirror_speed=args.mirror_speed,
         idle_exit=args.idle_exit,
         mirror_xmx=args.mirror_xmx,
@@ -90,16 +90,26 @@ def cmd_spectate(args: Any) -> int:
     print("  stop with Ctrl-C; mirrors stop themselves when their last spectator leaves")
     if args.debug:
         print("  " + " ".join(shlex.quote(c) for c in cmd))
-    proc = subprocess.Popen(cmd)
+    return subprocess.Popen(cmd)
+
+
+def stop_lobby(proc: subprocess.Popen[bytes]) -> int:
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGINT)
+    try:
+        return proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        return proc.wait()
+
+
+def cmd_spectate(args: Any) -> int:
+    runs = Path(args.runs).resolve()
+    proc = start_lobby(args, runs, public_host=args.public_host)
     try:
         return proc.wait()
     except KeyboardInterrupt:
-        proc.send_signal(signal.SIGINT)
-        try:
-            return proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            return 130
+        return stop_lobby(proc)
 
 
 # ------------------------------------------------------------------------------------------------ helpers for tests and tools

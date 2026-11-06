@@ -108,6 +108,19 @@ def cmd_episode(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    lobby = None
+    if args.spectate:
+        from .spectate import start_lobby, stop_lobby
+
+        lobby = start_lobby(args, Path(args.runs).resolve(), public_host=args.lobby_public_host)
+    try:
+        return _serve(args)
+    finally:
+        if lobby is not None:
+            stop_lobby(lobby)
+
+
+def _serve(args: argparse.Namespace) -> int:
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     mgr = EpisodeManager(args.runs, max_active=args.max_episodes)
@@ -291,6 +304,31 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     return run_baseline_cli(args)
 
 
+def add_lobby_options(p: argparse.ArgumentParser, *, public_host_flag: str) -> None:
+    """Spectator lobby options, shared by ``mdb spectate`` and ``mdb serve --spectate``."""
+    p.add_argument(
+        "--lobby-port",
+        type=int,
+        default=6567,
+        help="lobby TCP/UDP port (6567 = the client's LAN discovery port)",
+    )
+    p.add_argument(
+        public_host_flag,
+        help="address clients use to reach mirrors (default: this machine's site-local IPv4)",
+    )
+    p.add_argument(
+        "--mirror-speed", type=float, default=1.0, help="initial replay speed of new mirrors (1, 2 or 4)"
+    )
+    p.add_argument(
+        "--idle-exit",
+        type=float,
+        default=30.0,
+        help="seconds after the last spectator left before a mirror stops",
+    )
+    p.add_argument("--mirror-xmx", default="512m", help="heap of each mirror JVM")
+    p.add_argument("--debug", action="store_true", help="lobby/mirror debug output")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="mdb", description="Mindustry LLM benchmark: game API service and operator CLI"
@@ -323,6 +361,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--episode", help="also create this scenario at startup and print the connection details")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--count", type=int, default=1)
+    s.add_argument(
+        "--spectate",
+        action="store_true",
+        help="also run the spectator lobby (`mdb spectate`) on --lobby-port, watching --runs (docs/spectating.md)",
+    )
+    add_lobby_options(s, public_host_flag="--lobby-public-host")
     s.set_defaults(fn=cmd_serve)
 
     e = sub.add_parser("episode", help="manage episodes on a running service")
@@ -396,26 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         "spectate",
         help="spectator lobby: watch live and finished episodes with the official v160.7 client (docs/spectating.md)",
     )
-    sp.add_argument(
-        "--lobby-port",
-        type=int,
-        default=6567,
-        help="lobby TCP/UDP port (6567 = the client's LAN discovery port)",
-    )
-    sp.add_argument(
-        "--public-host", help="address clients use to reach mirrors (default: this machine's site-local IPv4)"
-    )
-    sp.add_argument(
-        "--mirror-speed", type=float, default=1.0, help="initial replay speed of new mirrors (1, 2 or 4)"
-    )
-    sp.add_argument(
-        "--idle-exit",
-        type=float,
-        default=30.0,
-        help="seconds after the last spectator left before a mirror stops",
-    )
-    sp.add_argument("--mirror-xmx", default="512m", help="heap of each mirror JVM")
-    sp.add_argument("--debug", action="store_true")
+    add_lobby_options(sp, public_host_flag="--public-host")
     sp.set_defaults(fn=lambda a: __import__("mdb.spectate", fromlist=["cmd_spectate"]).cmd_spectate(a))
 
     lb = sub.add_parser(

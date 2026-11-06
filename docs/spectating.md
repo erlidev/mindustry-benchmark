@@ -6,7 +6,10 @@ Watch any episode, running or finished, with the **unmodified official Mindustry
 ```bash
 uv run mdb serve --episode survival/ground-zero-15 --seed 3     # the live service (writes runs/<episode>/...)
 uv run mdb spectate                                              # the lobby: one address, TCP+UDP 6567; --runs, --public-host, --mirror-speed ...
+uv run mdb serve --spectate --episode survival/ground-zero-15    # both in one command (the lobby watches the service's --runs; Ctrl-C stops both)
 ```
+
+`serve --spectate` takes the lobby options too (`--lobby-port`, `--lobby-public-host` because `--public-host` is the MCP URL host, `--mirror-speed`, `--idle-exit`, `--mirror-xmx`, `--debug`).
 
 In the client: **Play > Join Game**. On the same LAN the lobby appears in the list by itself ("Mindustry benchmark (spectate)", map
 "Benchmark spectator lobby"); elsewhere use *Add server* with `host:6567`. The lobby shows a menu of the episodes under `runs/`
