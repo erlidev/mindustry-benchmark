@@ -1,0 +1,41 @@
+# Inspect sandbox for Systems-track runs (mdb/inspect_tasks.py). Used as sandbox=("docker", "docker/compose.yaml").
+#
+#   default  - the agent's container, on an INTERNAL network: no route to the internet or to the host.
+#   mcp-gateway - the only bridge: forwards mcp-gateway:8750 to the benchmark service on the host
+#                 (TARGET_HOST:TARGET_PORT). The agent reaches the game as http://mcp-gateway:8750/mcp/v1 and nothing else.
+#
+# The model API needs no egress: inspect_swe runs the agent CLI in this container and bridges its model calls to the
+# Inspect process on the host (the agent binary is downloaded on the host and copied in). The host service must listen on an
+# address the gateway container can reach: `mdb serve --host <docker bridge ip, e.g. 172.17.0.1>` (not 127.0.0.1).
+# Each sample gets its own project (Inspect names it), so /workspace scratch space is fresh per episode.
+services:
+  default:
+    image: ${MDB_SANDBOX_IMAGE:-python:3.12-slim}
+    command: tail -f /dev/null
+    working_dir: /workspace
+    init: true
+    networks: [sandbox]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    cpus: 1.0
+    depends_on: [mcp-gateway]
+  mcp-gateway:
+    image: ${MDB_GATEWAY_IMAGE:-python:3.12-slim}
+    command: python /gateway.py
+    volumes:
+      - ./gateway.py:/gateway.py:ro
+    environment:
+      LISTEN_PORT: "8750"
+      TARGET_HOST: ${MDB_TARGET_HOST:-host.docker.internal}
+      TARGET_PORT: ${MDB_TARGET_PORT:-8750}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [sandbox, egress]
+    init: true
+    cap_drop: [ALL]
+    mem_limit: 128m
+networks:
+  sandbox:
+    internal: true
+  egress: {}

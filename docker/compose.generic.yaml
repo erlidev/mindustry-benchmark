@@ -1,0 +1,39 @@
+# Generic recipe: one harness container with egress limited to (a) the MCP endpoint and (b) the model provider API.
+#   docker compose -f docker/compose.generic.yaml up --build   # with MDB_SLOT_TOKEN, MDB_TARGET_HOST, PROVIDER_HOST set
+# The harness container sits on an internal network. Two forwarders are its only exits: mcp-gateway (to the benchmark
+# service) and provider-gateway (to the provider's API host, HTTPS port 443). Point the harness at
+# the harness unchanged: provider-gateway carries a network alias equal to the provider's host name (PROVIDER_HOST), so
+# https://api.anthropic.com resolves to it inside the sandbox network and TLS stays end to end with the real certificate.
+services:
+  harness:
+    build: {context: .., dockerfile: docker/Dockerfile}
+    environment:
+      MDB_MCP_URL: http://mcp-gateway:8750/mcp/v1
+      MDB_SLOT_TOKEN: ${MDB_SLOT_TOKEN:?slot token from `mdb episode create`}
+    env_file: [{path: ./provider.env, required: false}]   # ANTHROPIC_API_KEY=... etc.
+    networks: [sandbox]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [mcp-gateway, provider-gateway]
+  mcp-gateway:
+    image: ${MDB_GATEWAY_IMAGE:-python:3.12-slim}
+    command: python /gateway.py
+    volumes: ["./gateway.py:/gateway.py:ro"]
+    environment: {LISTEN_PORT: "8750", TARGET_HOST: "${MDB_TARGET_HOST:-host.docker.internal}", TARGET_PORT: "${MDB_TARGET_PORT:-8750}"}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [sandbox, egress]
+    cap_drop: [ALL]
+  provider-gateway:
+    image: ${MDB_GATEWAY_IMAGE:-python:3.12-slim}
+    command: python /gateway.py
+    volumes: ["./gateway.py:/gateway.py:ro"]
+    environment: {LISTEN_PORT: "443", TARGET_HOST: "${PROVIDER_HOST:-api.anthropic.com}", TARGET_PORT: "443"}
+    networks:
+      sandbox: {aliases: ["${PROVIDER_HOST:-api.anthropic.com}"]}
+      egress: {}
+    cap_drop: [ALL]
+    # binding port 443 as non-root needs NET_BIND_SERVICE
+    cap_add: [NET_BIND_SERVICE]
+networks:
+  sandbox: {internal: true}
+  egress: {}
