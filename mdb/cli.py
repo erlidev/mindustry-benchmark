@@ -127,6 +127,42 @@ def cmd_episode(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------------------------- serve
 
 
+def cpu_cores() -> int:
+    """CPU cores this process may use: the affinity mask, capped by a cgroup CPU quota (``docker run --cpus``)."""
+    try:
+        n = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        n = os.cpu_count() or 1
+    for quota_file in ("/sys/fs/cgroup/cpu.max",):  # cgroup v2: "<quota> <period>" or "max <period>"
+        try:
+            quota, period = Path(quota_file).read_text().split()[:2]
+            if quota != "max":
+                n = min(n, max(1, round(int(quota) / int(period))))
+        except (OSError, ValueError):
+            pass
+    try:  # cgroup v1
+        q = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text())
+        pr = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text())
+        if q > 0 and pr > 0:
+            n = min(n, max(1, round(q / pr)))
+    except (OSError, ValueError):
+        pass
+    return max(1, n)
+
+
+def max_episodes_arg(value: str) -> int:
+    """``--max-episodes`` value: a positive integer or ``auto`` (= :func:`cpu_cores`)."""
+    if str(value).strip().lower() == "auto":
+        return cpu_cores()
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a number or 'auto', got '{value}'") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     lobby = None
     if args.spectate:
@@ -152,6 +188,7 @@ def _serve(args: argparse.Namespace) -> int:
         public_host=args.public_host,
         protocol=args.mcp_protocol,
     )
+    print(f"episode pool        {args.max_episodes} concurrent episodes (one worker JVM each)")
     print(f"MCP protocol        {describe(args.mcp_protocol)}")
     print(f"agent MCP endpoint  {svc.agent_url}   (Authorization: Bearer <slot token>)")
     print(f"operator API        {svc.operator_url}   token file {Path(args.runs) / '.operator_token'}")
@@ -375,7 +412,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--operator-port", type=int, default=DEFAULT_OP_PORT)
     s.add_argument("--public-host", help="host name to print in MCP URLs (default: --host)")
     s.add_argument(
-        "--max-episodes", type=int, default=2, help="concurrent episodes (one JVM each; default 2)"
+        "--max-episodes",
+        type=max_episodes_arg,
+        default=os.environ.get("MDB_MAX_EPISODES", "2"),
+        help="concurrent episodes (one JVM each): a number, or 'auto' = CPU cores available to this process/container "
+        "(default 2, or $MDB_MAX_EPISODES; the Docker image sets auto)",
     )
     s.add_argument(
         "--mcp-protocol",

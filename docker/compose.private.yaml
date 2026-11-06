@@ -1,0 +1,9 @@
+# Mounts the private scenario pack (spec "Fairness": never in the image, never committed). Use together with compose.service.yaml:
+#   MDB_PRIVATE_PACK=/path/to/private-pack docker compose -f docker/compose.service.yaml -f docker/compose.private.yaml up
+# Run it only on a machine where no agent can read files (the Inspect sandbox reaches the MCP endpoint, not this host).
+services:
+  mdb:
+    environment:
+      MDB_PRIVATE_SCENARIOS: /private
+    volumes:
+      - ${MDB_PRIVATE_PACK:?host directory of the private pack}:/private:ro

@@ -6,7 +6,7 @@
 # https://api.anthropic.com resolves to it inside the sandbox network and TLS stays end to end with the real certificate.
 services:
   harness:
-    build: {context: .., dockerfile: docker/Dockerfile}
+    build: {context: .., dockerfile: docker/Dockerfile, target: harness}
     environment:
       MDB_MCP_URL: http://mcp-gateway:8750/mcp/v1
       MDB_SLOT_TOKEN: ${MDB_SLOT_TOKEN:?slot token from `mdb episode create`}

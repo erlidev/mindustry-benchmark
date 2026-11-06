@@ -1,0 +1,31 @@
+# The benchmark service from the single image (docker/Dockerfile, target service).
+#   docker compose -f docker/compose.service.yaml up --build
+# Environment:
+#   private pack         add  -f docker/compose.private.yaml  with MDB_PRIVATE_PACK=<host dir> (same layout as scenarios/)
+#   MDB_OPERATOR_TOKEN   operator API token (default: generated into the runs volume, /app/runs/.operator_token)
+#   MDB_MAX_EPISODES     worker pool size (default: the CPU cores of the container; `cpus:` below caps them)
+# The MCP endpoint (8750) is what agents and the Inspect sandbox gateway reach; the operator API (8751) stays on localhost.
+services:
+  mdb:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      # args: {ENGINE_FROM: engine-local}   # use the engine/dist you built locally instead of building it from the pinned commit
+    image: mdb
+    command: ["serve", "--host", "0.0.0.0", "--public-host", "${MDB_PUBLIC_HOST:-localhost}"]
+    ports:
+      - "${MDB_BIND:-127.0.0.1}:8750:8750"
+      - "127.0.0.1:8751:8751"
+    environment:
+      MDB_OPERATOR_TOKEN: ${MDB_OPERATOR_TOKEN:-}
+    volumes:
+      - runs:/app/runs
+      - results:/app/results
+    cpus: ${MDB_CPUS:-4}
+    mem_limit: ${MDB_MEM:-6g}
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  runs: {}
+  results: {}

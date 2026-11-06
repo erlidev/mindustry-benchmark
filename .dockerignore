@@ -1,0 +1,16 @@
+# Build context for docker/Dockerfile: only what the image copies. Everything else stays out.
+.git
+.tools
+third_party
+.venv
+runs
+results
+**/__pycache__
+.pytest_cache
+.ruff_cache
+worker/build
+worker/.gradle
+engine/dist/dist
+tests
+docs
+*.egg-info

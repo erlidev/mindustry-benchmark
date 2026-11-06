@@ -235,3 +235,15 @@ def test_mlog_metric_name_is_reserved_with_an_explanation():
         parse_scenario({"id": "x", "map": "serpulo/groundZero", "scoring": {"metric": "mlog"}})
     with pytest.raises(ScenarioError, match="not implemented"):
         parse_scenario({"id": "x", "map": "serpulo/groundZero", "scoring": {"metric": "mlogg"}})
+
+
+def test_max_episodes_defaults_and_auto_means_cpu_cores(monkeypatch):
+    import argparse
+
+    from mdb.cli import cpu_cores, max_episodes_arg
+
+    assert max_episodes_arg("3") == 3 and max_episodes_arg("auto") == cpu_cores() >= 1
+    with pytest.raises(argparse.ArgumentTypeError):
+        max_episodes_arg("0")
+    with pytest.raises(argparse.ArgumentTypeError):
+        max_episodes_arg("many")
