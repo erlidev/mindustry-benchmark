@@ -17,9 +17,16 @@ if [ "${1:-}" = "--check" ]; then
   OUT="$DATA/out"
   java -XX:+UseSerialGC -Xmx512m -cp "$CP" mdb.worker.refgen.RefGen --out "$OUT" --data-dir "$DATA/d"
   status=0
-  for f in content.jsonl techtree.json hints.json mlog.json coverage.json refgen.json; do
+  for f in content.jsonl techtree.json hints.json mlog.json coverage.json; do
     if cmp -s "$OUT/$f" "$ROOT/reference/$f"; then echo "reference/$f: identical"; else echo "reference/$f: DIFFERS from a fresh refgen run" >&2; status=1; fi
   done
+  # refgen.json embeds jar hashes that differ per build; the game content hash must still agree
+  python3 - "$OUT/refgen.json" "$ROOT/reference/refgen.json" <<'PY' || status=1
+import json, sys
+a, b = (json.load(open(p))["engine_content_hash"] for p in sys.argv[1:])
+print("engine content hash:", "identical" if a == b else f"DIFFERS ({a[:12]} vs {b[:12]})")
+sys.exit(0 if a == b else 1)
+PY
   exit $status
 fi
 case "${1:-}" in
