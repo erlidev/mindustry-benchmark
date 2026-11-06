@@ -129,6 +129,7 @@ engine/scripts/build-reference.sh --check   # refgen into a temp dir; fails if r
 uv run pytest tests/test_reference.py       # reference coverage, manual citations, result-size ceilings, name resolution
 uv run pytest tests/test_service_unit.py tests/test_mcp_integration.py tests/test_context_size.py tests/test_baselines.py   # service tests
 uv run mdb run --scenario-set core-v1 --model mock-idle --seeds 2   # reference harness over a scenario set (core-v1 easy, hard-v1 harder) -> results/<bundle>/ (real models: docs/harness.md)
+uv run mdb audit results/<bundle>           # replay a random 10% of a bundle's episodes (--fraction, --seed); exit 1 on a mismatch
 uv run mdb replay <episode>                 # re-simulate from actions.jsonl in a fresh worker; exit 0 only on an exact hash + score match
 uv run mdb spectate                         # spectator lobby on :6567 (docs/spectating.md); watch live/finished episodes with the official v160.7 client
 uv run mdb serve --spectate [--episode ...] # the service and the spectator lobby in one command

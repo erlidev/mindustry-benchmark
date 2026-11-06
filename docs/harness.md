@@ -85,6 +85,7 @@ results/<bundle>/
 
 ```bash
 uv run mdb replay <episode-id>       # exit 0 only on an exact match
+uv run mdb audit results/<bundle>... [--fraction 0.1] [--seed 0]   # replay a random 10% of each bundle (spec "Audit"); writes <bundle>/audit.json, exit 1 on any mismatch
 ```
 
 Starts a fresh worker, loads the episode's scenario with its seed, and for every row of `actions.jsonl` applies the logged action

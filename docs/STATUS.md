@@ -1,5 +1,15 @@
 # Status log (newest first)
 
+## 2026-11-06 - v1 audit against the spec (`docs/v1-audit.md`)
+
+Full requirement-by-requirement table, deferred-toggle check, owner-approved deviations and a prioritized remaining-work list: `docs/v1-audit.md`. Small gaps fixed with tests in `tests/test_v1_audit.py`:
+pinned identity (`pinned_commit`, Arc hash, `scenario_pack`, reference identity) in `server_info` and `episode.json`; the service now refuses a worker whose content hash/version/Arc hash does not match the pin (`mdb/pins.py`);
+message-block text and the processor print buffer are `untrusted_text`, and every tool result is capped at 500 chars; `slots[].tools` allowlists are enforced (dispatch and `tools/list`); deferred names (`knowledge`, `knowledge_tools: false`,
+`timing.mode` token_clock/real_time, `ticks_per_1k_output_tokens`, slot `visibility`/`unfilled`) give explained rejections; `api_manual` topics `turns`/`coordinates`/`costs` and the reserved codes; `mdb audit` (random 10% replay);
+`mdb episode create --model/--harness/--harness-version/--web` (self-reported setup in `episode.json`/`metrics.json`); rebuild plans listable/clearable (`list_buildings detail=ghosts`, `cancel_plans ghosts=true`); leaderboard rows are model + reasoning setting.
+Finding: `server_info.engine.engine_commit` is the HEAD of the *patched* engine tree (`bd654860...`), not the upstream pin; `pinned_commit` now reports `17012d61...` beside it. No Java, scenario, bot or baseline change (fingerprints unchanged).
+Suite at the end: 266 passed, 1 skipped, 1 failed (`test_pack_composition`: another agent's untracked `attack/fungal-pass.yaml`); ruff clean except that agent's two in-progress files.
+
 ## 2026-11-06 - enemy turrets had no ammo (attack scenarios): cause, fix, open decision for fortress/legion
 
 Full write-up with citations: `docs/scenarios.md` "Enemy turrets (ammo)". **Cause:** a worker/map bug. Turrets in the MapGen-built attack maps start empty and nothing feeds them; `infiniteResources` does not supply ammo (only the `cheat` team rule does,
