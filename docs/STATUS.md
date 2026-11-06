@@ -1,5 +1,36 @@
 # Status log (newest first)
 
+## 2026-11-06 - milestone 5: Serpulo campaign mode (worker `campaign` package, campaign tools, `campaign/*` scenarios)
+
+Commits `7d77243` (worker), `45a7e40` (tests) and the Python/data commits before them. Tests: `tests/test_campaign.py` (17, real engine). Details: `docs/scenarios.md` "Campaign scenarios", `docs/worker-rpc.md` "Campaign RPC".
+
+**What exists.** The worker started with `--campaign` keeps `settings.bin` and a `saves/` directory per episode (`runs/<ep>/data`); `enter_sector` ports `Control.playSector/playNewSector`; sectors are saved as `saves/sector-<planet>-<id>.msav`
+(headless `SaveSlot`, saved on `SectorCaptureEvent`, on leaving and at flush); `Control.checkAutoUnlocks` and the core-item unlocks run every 60 ticks and after captures; research is `ResearchDialog.spend/unlock` (pooled resources over
+the whole core set in id order, proportional payment, partial progress persisted as `req-<node>-<item>`); launching follows `PlanetDialog` gating (launch capacity, loadout, numbered sectors need an adjacent base with a core size >= 4); a lost sector
+is detected (`settle()`); campaign rules are pinned (difficulty normal, invasions off); the Universe turns every 2 game minutes (game time, so deterministic); `not_unlocked` build validation. Tools (campaign episodes only): `campaign_overview`, `sector_info`, `tech_tree`, `research`, `launch`,
+`mine` (hand mining; human parity, a person can mine with the alpha), `travel_to_planet` (stub, `not_permitted`); reference records carry `unlocked`/`researchable`; `wait until research_affordable`. Scoring = ladder of the 29 named presets (weight max(1, difficulty)) + reach + tech
+fraction, ties by campaign ticks. Scenarios `campaign/serpulo-full`, `ch1-ground-zero`, `ch2-frozen-forest` (checkpoint `ch1-done`, made with `mdb campaign checkpoint`), set `campaign-v1`. A checkpoint restore restarts the worker JVM on a copy of the data dir.
+
+**Preset dump** (`PresetDump`, `World.loadSector` on every preset): 78 Serpulo presets load = 29 named + 49 hidden. The hidden ones are the 46 community maps in `maps/serpulo/hidden` plus `cruxscape`, `fallenVessel`, `geothermalStronghold`
+(all `requireUnlock=false`, not in the tech tree): that reconciles 46 vs 49. Decision: hidden presets are excluded from the score and the ladder. 272 Serpulo sectors exist in all (numbered ones are reachable by launching next to a base), 17 Erekir presets (deferred).
+
+**Validation.** Research cost formula (truncating `Mathf.round`/`UI.roundAmount`, explicit `researchCost` for conveyor/mechanical-drill) matches every node of `reference/refgen/techtree.json` (the first version of the test assumed round-half-up and failed 98/138).
+Chapter 1 reference bot (`mdb/campaign_bots.py`: lead drill line, hand-mined stock, scatter hand-fed, 10 waves, 6 research nodes, launch to frozenForest) reaches raw score 1.0 at tick 108,400 in ~5 s wall;
+two runs are identical and `mdb replay` is an EXACT MATCH (511/511 checks) including research/launch/mine ops. Baseline `reference` through the real MCP endpoint made the published checkpoint `ch1-done`.
+
+**Deviations / not done.** Research pools resources in id order, not the order the desktop UI shows; a lost sector regenerates fresh instead of keeping the derelict carry-over; launch pads and the Accelerator-only paths are not implemented (launch is the "launch" button from the current core);
+Erekir and `travel_to_planet` are deferred; `mine` was added for parity (hand-mined lead does NOT satisfy the tutorial's "Move into Core" objectives, that needs a conveyor line); no reference bot for ch2 or the full run (idle baseline only);
+the hand-mining speed (~6 items/s) comes from the engine's unit stats. **Not validatable here:** comparison with the desktop client (no display/client in this environment), so sector-save contents, the exact Universe production numbers on other bases and the UI's resource pooling order are checked against the source, not the client.
+The `mdb/baselines.py` fingerprint hook (`parts["campaign"] = fingerprint_extra(scenario)`) lives in the same file as the cleanup agent's uncommitted edits. Baselines go stale on any sim-file edit (`StepConditions.java` is in the fingerprint).
+
+**Play-test (Codex GPT-6 Luna, high, `campaign/ch1-ground-zero` seed 0, run `ch1-ground-zero-s0-1106-072349-fbf2`).** It used the campaign tools without help: `tech_tree`, `research` (6/6 nodes, partial costs paid from the core), `mine`, then lost groundZero at wave 9 (core destroyed, `campaign_overview` showed `LOST`),
+re-entered it with `launch groundZero` (fresh sector), captured it at wave 10 (game minute 41.9) and launched to frozenForest (`launch` with core-shard + 2000 copper): `campaign so far 1.0` at tick 158,773, turn 150 of 400, 3,400 calls. 144 `transfer_items` calls (14 `invalid_transfer`), 2 `insufficient_resources`, 1 `unknown_section` (`campaign.waves`): no confusion about research, launch or the lost state.
+Found and fixed: after `launch`, `income` in the digest was computed against the previous sector's cumulative `delivered` (e.g. `copper -158640`/min in frozenForest); `_t_launch` now resets `prev_delivered` and `income`. The run was cut by the coordinator at 158,773 ticks (no final `metrics.json`), so its score was read from `episode_status`.
+Open for a later pass: the score budget for ch1 is 60 game minutes (216,000 ticks), Luna needed 44 after one lost attempt; `serpulo-full` has not been played by an agent at all.
+
+**Open items.** Baselines for the three campaign scenarios (`mdb baseline generate --scenarios campaign/ch1-ground-zero,campaign/ch2-frozen-forest,campaign/serpulo-full --bots idle,reference`, idle only for ch2/full) are not generated yet because `mdb/baselines.py`/`scenarios/baselines.json` have the cleanup agent's uncommitted edits; run it once those are committed.
+Commit `68f6162` also swept two lines of another agent's `Main.java` (harmless, they were committed later).
+
 ## 2026-11-06 - human-parity hand transfers, objectives/issues/income in the digest, enemy route in `get_map_info`, exploit audit
 
 Commit `663a97c`. Tests: `tests/test_agent_visibility.py` (6, real engine), `tests/test_worker_gameplay.py` (transfer tests), `tests/test_context_size.py` (budgets).

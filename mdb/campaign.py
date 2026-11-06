@@ -387,8 +387,10 @@ class CampaignEpisode(Episode):
         for s in self.slots:  # queued plans belong to the sector we left
             s.pending.clear()
             s.prev_items = None
+            s.prev_delivered = None  # the new sector counts deliveries from zero
             s.sections.clear()
             s.rates = {}
+            s.income = {}
         self.tick = int(r.get("tick", self.tick))
         self.load_info = {**self.load_info, "rules": r.get("rules", {})}
         self.map_info = self.worker.call("map_info")
