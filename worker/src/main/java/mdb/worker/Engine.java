@@ -54,6 +54,10 @@ public class Engine{
     public long seed;
     /** Run once before every tick of {@link #step} (gameplay: drives player movement). */
     public Runnable beforeTick;
+    /** Campaign mode (mdb.worker.campaign): the data directory's settings.bin and saves/ are kept across boots, and sector worlds keep their rules.sector. */
+    public static boolean campaignMode;
+    /** Campaign mode: added to the displayed tick so it keeps counting across sector changes (state.tick restarts per sector). */
+    public static long tickOffset;
     /** Network provider installed at boot: the stub (no sockets) by default; the spectator mirror/lobby use the real ArcNetProvider. */
     public static java.util.function.Supplier<Net.NetProvider> netProvider = StubNetProvider::new;
 
@@ -104,8 +108,10 @@ public class Engine{
         dataDir.mkdirs();
         Core.settings.setDataDirectory(dataDir);
         // Settings carry no benchmark state; start from defaults every boot (also avoids reading a half-written file).
-        dataDir.child("settings.bin").delete();
-        dataDir.child("settings_backup.bin").delete();
+        if(!campaignMode){
+            dataDir.child("settings.bin").delete();
+            dataDir.child("settings_backup.bin").delete();
+        }
         Vars.loadLocales = false;
         Vars.headless = true;
 
@@ -238,7 +244,7 @@ public class Engine{
      * long-lived worker is indistinguishable from one in a new JVM): pending main-thread posts and {@code Time.run}
      * tasks from the previous world are discarded, id counters and the internal clock restart.
      */
-    private void resetForNewWorld(){
+    public void resetForNewWorld(){
         app.drainPosts(); // e.g. Pathfinder's mainList.add(path) posted by the previous world must not leak into the next
         logic.reset(); // also clears Time.run tasks
         Groups.updatePooling(); // entities removed by the reset are freed (and re-id'd: Bullet.reset draws EntityGroup.nextId) on the next frame otherwise
@@ -287,7 +293,7 @@ public class Engine{
         StepResult r = new StepResult();
         if(state.gameOver){
             r.reason = "game_over";
-            r.tick = (long)state.tick;
+            r.tick = (long)state.tick + tickOffset;
             return r;
         }
         until.begin();
@@ -311,7 +317,7 @@ public class Engine{
         Jval[] extra = new Jval[1];
         until.end(r.events, extra);
         r.extra = extra[0];
-        r.tick = (long)state.tick;
+        r.tick = (long)state.tick + tickOffset;
         return r;
     }
 
@@ -320,7 +326,7 @@ public class Engine{
     public Jval observe(){
         requireGame();
         Jval o = Jval.newObject();
-        o.put("tick", (long)state.tick);
+        o.put("tick", (long)state.tick + tickOffset);
         o.put("wave", state.wave);
         o.put("wavetime", (double)state.wavetime);
         o.put("enemies", state.enemies);
@@ -398,7 +404,7 @@ public class Engine{
             logic.reset();
             throw RpcException.app("restore_failed", "could not load snapshot: " + Strings.getSimpleMessage(t));
         }
-        state.rules.sector = null;
+        if(!campaignMode) state.rules.sector = null;
         state.set(State.playing);
         Time.clear(); // pending Time.run tasks are not part of the save
         if(haveExtras){

@@ -26,7 +26,7 @@ final class Digest{
         Team team = Common.team(p);
         Slot slot = Common.slot(p);
         int waves = (int)p.integer("waves", 3);
-        Jval o = Jx.obj("tick", (long)state.tick, "wave", state.wave, "enemies", state.enemies,
+        Jval o = Jx.obj("tick", (long)state.tick + Engine.tickOffset, "wave", state.wave, "enemies", state.enemies,
             "game_over", state.gameOver ? true : null);
         if(state.gameOver && EventLog.lastWinner != null){
             o.put("winner", EventLog.lastWinner.name);
