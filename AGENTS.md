@@ -52,6 +52,12 @@ The MCP surface must be easy for agents to use, easy to understand, and light on
 - Status digests report changes and alerts since the last turn rather than repeating unchanged state.
 - Measure: keep a token-size check in tests for typical results (e.g. digest well under ~1k tokens).
 
+## Human parity (owner requirement)
+
+Agents should be able to do what a human player normally can, at the cost a human pays. When the paused,
+turn-based setup removes a real-time limit (attention, travel time, cooldowns), restore the equivalent limit in
+game time rather than banning the action. Use scenario toggles only where parity can't be reproduced.
+
 ## Host limits
 
 The dev machine has ~6 GB free RAM and agents may run concurrently. Cap worker heaps (`-Xmx512m`), run at
