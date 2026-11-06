@@ -183,6 +183,111 @@
    "worker": "51b116ea76379311"
   }
  },
+ "campaign/ch1-ground-zero": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "ch1-ground-zero-s0-1106-112058-3f39",
+    "ch1-ground-zero-s1-1106-112101-0f21",
+    "ch1-ground-zero-s2-1106-112103-790c"
+   ]
+  },
+  "reference": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "episodes": [
+    "ch1-ground-zero-s0-1106-112106-71f3",
+    "ch1-ground-zero-s1-1106-112110-2532",
+    "ch1-ground-zero-s2-1106-112115-ad21"
+   ]
+  },
+  "fingerprint": "1d52f98a23afdef5",
+  "fingerprint_parts": {
+   "scenario": "db5cf6a673d37c0b",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311",
+   "campaign": "1379238ee0397bae"
+  },
+  "generated": "2026-11-06"
+ },
+ "campaign/ch2-frozen-forest": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "ch2-frozen-forest-s0-1106-112120-31a5",
+    "ch2-frozen-forest-s1-1106-112123-d5ab",
+    "ch2-frozen-forest-s2-1106-112126-b75c"
+   ]
+  },
+  "fingerprint": "7903adc6ee2e4aa6",
+  "fingerprint_parts": {
+   "scenario": "5415ab6c9d969a35",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311",
+   "campaign": "f40292fbbb40c2c9"
+  },
+  "generated": "2026-11-06"
+ },
+ "campaign/serpulo-full": {
+  "idle": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "raw": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "episodes": [
+    "serpulo-full-s0-1106-112129-d131",
+    "serpulo-full-s1-1106-112155-5e06",
+    "serpulo-full-s2-1106-112221-33b1"
+   ]
+  },
+  "fingerprint": "7db8281dd0900dc9",
+  "fingerprint_parts": {
+   "scenario": "774e4484cbfccd8f",
+   "bots": "44e68d87ea546e76",
+   "engine": "8cb06a526c3abf5c",
+   "worker": "51b116ea76379311",
+   "campaign": "1379238ee0397bae"
+  },
+  "generated": "2026-11-06"
+ },
  "lab/copper-lead-throughput": {
   "idle": {
    "seeds": [
