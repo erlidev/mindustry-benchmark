@@ -438,6 +438,6 @@ default `-XX:+UseSerialGC -Xmx1024m -Xss4m`.
 ## Test-only RPC (`-Dmdb.debug.rpc=true`)
 
 `DebugMethods` registers `debug_scan`, `debug_place`, `debug_build`, `debug_spawn`, `debug_command`, `debug_give`, `debug_core`,
-`debug_heal_cores`, `debug_stats`, `debug_units`, `debug_bullets` for the determinism suite (`engine/scripts/determinism_check.py`).
+`debug_heal_cores`, `debug_stats`, `debug_units`, `debug_bullets`, `debug_turrets {team?}` (ammo, target, shooting, reload, hp, efficiency per turret), `debug_building {x,y}`, `debug_damage {x,y,amount}` for the determinism suite (`engine/scripts/determinism_check.py`).
 They bypass every gameplay rule and exist only when the JVM is started with that system property, which the game API service never
 sets, so agents cannot reach them. Do not build features on them; use the gameplay methods.

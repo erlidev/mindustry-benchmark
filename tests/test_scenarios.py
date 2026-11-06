@@ -191,6 +191,33 @@ def test_mapgen_reproduces_the_checked_in_maps(tmp_path, name):
     assert hashes[0] == hashes[1], "regenerated map differs from the checked-in one"
 
 
+@pytest.mark.skipif(not worker_built(), reason="worker not built")
+def test_enemy_turrets_of_cheating_attack_scenarios_are_armed_and_shoot(tmp_path):
+    """Regression (docs/scenarios.md "Enemy turrets"): turrets that come with a generated map have no ammo, and `infiniteResources`
+    does not feed them; the `cheat` team rule plus the worker's seeding does. An agent duo and wall inside the enemy ring must die."""
+    from mdb.worker_client import WorkerClient
+
+    for sid in ("attack/outpost", "attack/stronghold"):
+        sc = load_scenario(sid, SCENARIO_DIR)
+        assert sc.team_rules["crux"].get("cheat"), (
+            f"{sid} must set cheat for the enemy (briefing: its turrets never run out of ammo)"
+        )
+        with WorkerClient(
+            tmp_path / sid.split("/")[1], jvm_args=("-XX:+UseSerialGC", "-Xmx512m", "-Dmdb.debug.rpc=true")
+        ) as w:
+            map_path = str(SCENARIO_DIR / sc.map)
+            w.load(map_path, "attack", sc.rules, 0, team_rules=sc.team_rules)
+            turrets = w.call("debug_turrets", {"team": "crux"})
+            assert turrets and all(t["total_ammo"] > 0 for t in turrets), "enemy turrets have no ammo"
+            w.call(
+                "debug_place", {"placements": [{"block": "copper-wall", "x": 66, "y": 28, "team": "sharded"}]}
+            )
+            w.step(600)
+            assert w.call("debug_building", {"x": 66, "y": 28}).get("hp") is None, (
+                "enemy turrets did not destroy a wall in range"
+            )
+
+
 def test_fingerprint_covers_bots_engine_and_worker(monkeypatch):
     sc = load_scenario("survival/ground-zero-15", SCENARIO_DIR)
     base = fingerprint_parts(sc)

@@ -19,8 +19,32 @@ Spec: "Game modes and scenario specification", "Scoring and metrics", "Fairness"
 | `attack/fortress` | `attack-fortress` | foundation core behind three wall lines, 14 duos, 6 hails; loadout 800 copper, 200 lead, only 100 graphite (hails and their ammo need graphite, so the agent must build coal -> graphite press lines); 6 game minutes, 90 turns, 900 tool calls |
 | `attack/legion` | `attack-legion` | same base plus a ground factory (sandbox item and power sources touching it) that sends daggers at the agent's core all game, so defence and economy compete with the siege |
 
-The reference bots (`fortress_bot` in `mdb/refbots.py`) run three coal -> graphite lines from one hover point, hand-feed hails (take a load from the core, give it out), and for `legion` also build a copper-drill router chain with duos. Both win in 6,800-9,000 ticks (raw about 1.6-1.7). Observed while building the tier: enemy turrets that shoot at a duo or hails in range did no measurable damage to them over thousands of ticks (hit events fire, health stays full; cause not investigated),
+The reference bots (`fortress_bot` in `mdb/refbots.py`) run three coal -> graphite lines from one hover point, hand-feed hails (take a load from the core, give it out), and for `legion` also build a copper-drill router chain with duos. Both win in 6,800-9,000 ticks (raw about 1.6-1.7). Observed while building the tier: enemy turrets that shoot at a duo or hails in range did no measurable damage to them over thousands of ticks. **Cause found (2026-11-06, "Enemy turrets" below): they had no ammo.** Fortress and legion still run with unarmed turrets (see the open decision below),
 so enemy *units* are what makes an attack scenario hard. Run the tier with `uv run mdb run --scenario-set hard-v1 ...`.
+
+### Enemy turrets (ammo) - found 2026-11-06
+
+**Symptom.** Enemy turrets did no damage to agent buildings; Sonnet and Luna won the attack scenarios easily.
+**Cause (a worker/map bug, not engine behaviour).** The generated attack maps (`MapGen.attackMap/attackHard`) place the enemy turrets with `Tile.setBlock`; they start with `totalAmmo == 0` and nothing ever feeds them
+(`debug_turrets crux` on a fresh load: every turret `has_ammo: false`, still 0 after 7,200 ticks; the enemy built 8 more blocks but no conveyor feeds). The scenario comments claimed `infiniteResources: true` makes "its turrets never run out of ammo"; it does not:
+`infiniteResources` only waives construction costs (`BuilderComp.java:95`, `ConstructBlock.java:296`). Ammo is waived by the *different* team rule `cheat` (`TeamComp.cheating()` = `team.rules().cheat`, `entities/comp/TeamComp.java:17`;
+`Turret.useAmmo` returns `peekAmmo()` without consuming, `Turret.java:683-686`; `hasAmmo` accepts an empty entry when cheating, `:715`), and a cheating turret still needs one ammo entry to start: the engine adds it in `ItemTurretBuild.onProximityAdded` (`ItemTurret.java:106-111`),
+which already ran for the map's turrets before the worker applied `team_rules`. Vanilla maps do not have this problem because their turrets are saved with ammo or fed by the base (`fungalPass`, `overgrowth`: every item turret has ammo within 1,800 ticks of loading;
+`BaseBuilderAI`'s schematics bring their own supply, and the legion base's buildAi-built turrets were loaded too).
+**Not the cause (checked).** Targeting and damage work: with 10 graphite per enemy turret a lone agent duo (and a wall) 14 tiles from the ring dies within 300 ticks, turrets pick agent buildings and units, the agent duo also kills unfed enemy duos
+(`debug_turrets`: `target`, `shooting`, `reload`). The engine patches (`engine/patches/*`) touch no turret, `Units`, targeting or timer code (pathfinder, formations, ordered sets, construct sounds, determinism hooks only), and the stub net host does not matter for server-side AI.
+`buildAi` works (extra blocks are built within 1,200 ticks; destroyed turrets are rebuilt within 300 ticks, with ammo once `cheat` is set), `rtsAi` works (legion: the factory's daggers gather as `CommandAI` squads of >= `rtsMinSquad` = 4 and attack the agent core at about 4,600 ticks).
+
+**Fix.** `ScenarioRules.postLoad` now loads every ammo-less item turret of a team whose `cheat` rule is set with the first ammo type of the block (`seedCheatTurrets`; `OrderedMap`, so deterministic), and `attack/outpost` and `attack/stronghold` set `cheat: true` for `crux`.
+New debug RPCs `debug_turrets`, `debug_building`, `debug_damage` (test-only). Regression test: `tests/test_scenarios.py::test_enemy_turrets_of_cheating_attack_scenarios_are_armed_and_shoot`.
+Reference bots are unchanged in value (hails at x 56-58 outrange the enemy duos: outpost 1.9478, stronghold 1.9485), replay is exact, determinism subset passes, three fresh JVMs of an armed fight give identical state hashes.
+Side effects of `cheat` for the enemy: its blocks need no power and no consumables (`PowerGraph.update`, `BuildingComp` validity); the legion factory is already sourced, so nothing changes there.
+
+**Open decision for the owner (not changed).** With `cheat: true` the reference bots of **fortress** and **legion** score 0.0 (seed 0: fortress 0 core damage, 11 buildings lost, tick limit; legion 92 buildings lost, 10,800 ticks; hails at x 57-58 are within the six enemy hails' 29-tile range and the
+bot has no counter), so `reference - idle = 0` and the normalization breaks. Both scenarios therefore still run with unarmed enemy turrets while their briefings say "its turrets never run out of ammo". Options: (a) keep and reword the briefings
+("turrets hold no ammo"); (b) arm them and rework the reference bots (hail duel: more hails earlier, walls/menders in front, hit the enemy hails first; probably needs graphite logistics tuned) and re-measure the idle/reference scale; (c) arm only the duos
+(preload the duos, leave the hails empty). Outpost and stronghold, now armed, should be re-play-tested with Luna/Sonnet: expect lower scores than before for agents that build duos inside the ring's range (about 14-20 tiles from the ring).
+The attack maps also have no ground spawn (`spawn_points: 0`), so `BaseBuilderAI` computes no unit path to avoid, and `waves: false` means the enemy never sends wave units (vanilla attack maps usually run waves too); both are design choices, left as they are.
 
 ### Private pack
 

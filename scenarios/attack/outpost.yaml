@@ -11,9 +11,11 @@ rules:
   fog: false
   enemyCoreBuildRadius: 160  # world units: you may build closer than the default 50 tiles, but not within 20 tiles of an enemy core
 # Explicit team rules (spec: attack-mode engine quirk): the enemy base runs the built-in builder and RTS AIs with
-# unlimited resources, so its turrets never run out of ammo and anything destroyed is rebuilt.
+# unlimited resources and anything destroyed is rebuilt. `infiniteResources` does NOT feed turrets (it only affects construction); `cheat` does:
+# a cheating team's turrets never use up ammo (Turret.java useAmmo), and the worker loads the map's turrets with their first ammo item.
+# Without it the generated maps' turrets were empty and never fired (docs/scenarios.md "Enemy turrets").
 team_rules:
-  crux: {buildAi: true, rtsAi: true, infiniteResources: true}
+  crux: {buildAi: true, rtsAi: true, infiniteResources: true, cheat: true}
 slots:
   - {team: sharded, role: commander, tools: default}
 timing:

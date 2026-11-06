@@ -10,8 +10,9 @@ rules:
   loadout: {copper: 1500, lead: 300, graphite: 500}
   fog: false
   enemyCoreBuildRadius: 160  # world units: you may build closer than the default 50 tiles, but not within 20 tiles of an enemy core
+# `cheat`: the enemy's turrets never run out of ammo (infiniteResources alone does not feed turrets; docs/scenarios.md "Enemy turrets").
 team_rules:
-  crux: {buildAi: true, rtsAi: true, infiniteResources: true}
+  crux: {buildAi: true, rtsAi: true, infiniteResources: true, cheat: true}
 slots:
   - {team: sharded, role: commander, tools: default}
 timing:

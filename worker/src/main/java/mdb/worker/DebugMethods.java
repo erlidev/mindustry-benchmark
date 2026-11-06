@@ -213,6 +213,59 @@ public final class DebugMethods{
             return r;
         });
 
+        // Turret diagnostics: ammo, target, shooting, reload, health, power for every turret of a team (docs/scenarios.md, enemy combat).
+        rpc.register("debug_turrets", p -> {
+            engine.requireGame();
+            Team team = p.str("team", "").isEmpty() ? null : team(p.str("team", ""));
+            Jval arr = Jval.newArray();
+            Seq<mindustry.world.blocks.defense.turrets.Turret.TurretBuild> list = new Seq<>();
+            for(Building b : Groups.build){
+                if(b instanceof mindustry.world.blocks.defense.turrets.Turret.TurretBuild tb && (team == null || b.team == team)) list.add(tb);
+            }
+            list.sort((a, b) -> Integer.compare(a.pos(), b.pos()));
+            for(var tb : list){
+                Jval e = Jval.newObject();
+                e.put("block", tb.block.name);
+                e.put("team", tb.team.name);
+                e.put("x", tb.tileX());
+                e.put("y", tb.tileY());
+                e.put("hp", (double)tb.health);
+                e.put("max_hp", (double)tb.maxHealth);
+                e.put("cheating", tb.cheating());
+                e.put("total_ammo", tb.totalAmmo);
+                e.put("has_ammo", tb.hasAmmo());
+                e.put("efficiency", (double)tb.efficiency);
+                e.put("reload", (double)tb.reloadCounter);
+                e.put("shooting", tb.isShooting());
+                e.put("active", tb.isActive());
+                e.put("target", tb.target == null ? "" : tb.target.getClass().getSimpleName() + "@" + (int)(tb.target.getX() / tilesize) + "," + (int)(tb.target.getY() / tilesize));
+                e.put("range", (double)tb.range() / tilesize);
+                arr.add(e);
+            }
+            return arr;
+        });
+
+        rpc.register("debug_damage", p -> {
+            engine.requireGame();
+            Building b = world.build((int)p.integer("x", 0), (int)p.integer("y", 0));
+            Jval r = Jval.newObject();
+            r.put("hit", b != null);
+            if(b != null) b.damage((float)p.integer("amount", 1));
+            return r;
+        });
+
+        rpc.register("debug_building", p -> {
+            engine.requireGame();
+            Building b = world.build((int)p.integer("x", 0), (int)p.integer("y", 0));
+            Jval r = Jval.newObject();
+            if(b == null) return r;
+            r.put("block", b.block.name);
+            r.put("team", b.team.name);
+            r.put("hp", (double)b.health);
+            r.put("max_hp", (double)b.maxHealth);
+            return r;
+        });
+
         rpc.register("debug_core", p -> {
             engine.requireGame();
             Team team = team(p.str("team", "sharded"));

@@ -1,5 +1,13 @@
 # Status log (newest first)
 
+## 2026-11-06 - enemy turrets had no ammo (attack scenarios): cause, fix, open decision for fortress/legion
+
+Full write-up with citations: `docs/scenarios.md` "Enemy turrets (ammo)". **Cause:** a worker/map bug. Turrets in the MapGen-built attack maps start empty and nothing feeds them; `infiniteResources` does not supply ammo (only the `cheat` team rule does,
+`TeamComp.java:17`, `Turret.java:683-715`). Targeting, damage, buildAi, rtsAi and the engine patches are fine (an armed enemy duo ring kills a lone agent duo + wall 14 tiles out within 300 ticks; unfed, the agent duo kills them instead).
+**Fix:** `ScenarioRules.seedCheatTurrets` (map turrets get their first ammo item when the `cheat` rule is applied; later buildAi turrets get it from the engine), `cheat: true` in `attack/outpost` and `attack/stronghold`; test-only `debug_turrets/debug_building/debug_damage`; regression test in `tests/test_scenarios.py`.
+Baselines regenerated for core-v1 and hard-v1 (the worker fingerprint changed; outpost 1.9478, stronghold 1.9485 unchanged because the hail siege outranges the duos), replay EXACT for both, determinism subset 7 passed, 3 fresh JVMs of an armed fight give identical hashes.
+**Open (owner):** armed, the fortress/legion reference bots score 0 (enemy hails duel the bot's hails), so those two stay unarmed with briefings that say otherwise; options in `docs/scenarios.md`. The easy-tier results of earlier model runs (Sonnet 0.98-0.997) were against harmless turrets.
+
 ## 2026-11-06 - spectating: jump-to-live disconnect fixed, seek and timeline navigation, fidelity pass
 
 Reference: `docs/spectating.md` (controls, "Seeking", fidelity table, measurements, owner checklist). Tests: `tests/test_spectate.py` (14 tests, ~1.7 min).
