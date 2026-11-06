@@ -35,7 +35,6 @@ from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.tool import MCPServerConfigHTTP
 
 from harness.prompt import TASK_PROMPT
-
 from mdb.run import OperatorClient, SetEntry, load_set, parse_seeds
 from mdb.scenario import REPO_ROOT
 
