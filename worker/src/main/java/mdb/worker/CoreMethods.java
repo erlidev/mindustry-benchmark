@@ -25,6 +25,7 @@ public final class CoreMethods{
         });
 
         rpc.register("info", p -> info(engine));
+        ScoreStats.register(rpc, engine);
 
         rpc.register("load", p -> {
             String map = p.str("map", p.str("path", null));

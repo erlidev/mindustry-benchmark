@@ -231,6 +231,7 @@ public class Engine{
         this.seed = seed;
         Log.info("Loaded map '@' (@x@) mode @", map.name(), world.width(), world.height(), mode);
     }
+        ScoreStats.reset();
 
     /**
      * Brings JVM-global state to what a fresh JVM has before a world is created (so that a load or restore in a
@@ -296,6 +297,7 @@ public class Engine{
                 app.frame();
                 r.ticks++;
                 String why = until.check(r.events);
+                ScoreStats.afterTick();
                 if(why != null){
                     r.reason = why;
                     break;
@@ -406,6 +408,7 @@ public class Engine{
         }
     }
 
+        ScoreStats.reset();
     public void shutdown(){
         try{
             app.shutdown();
