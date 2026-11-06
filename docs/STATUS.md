@@ -1,5 +1,31 @@
 # Status log (newest first)
 
+## 2026-11-06 - spectating: jump-to-live disconnect fixed, seek and timeline navigation, fidelity pass
+
+Reference: `docs/spectating.md` (controls, "Seeking", fidelity table, measurements, owner checklist). Tests: `tests/test_spectate.py` (14 tests, ~1.7 min).
+
+**Root cause of "Jump to live disconnects the client".** A world reload (`Engine.restore`/`load`) empties `Groups.player`; a client re-adds its `Player` only after it loaded the new world and
+sent `connectConfirm`. The mirror counted spectators as the players in `Groups.player`, saw zero for that window, and its idle-exit check (`lastLeaveMillis` was never set, so it was "long ago") quit the mirror
+JVM under the client: the server closed the socket, the client got `Disconnect(closed)`. The old test passed only by timing (the headless client confirms in milliseconds). Fixed by counting live connections
+(`SpectatorNet.spectators()` over `net.getConnections()`). The headless client now runs the real client loop (client snapshots, ping, plan snapshot, the 20 s snapshot and 30 s world-data timeouts) and `--steps`
+scripts (chat, menu buttons, waits), so a server that drops or starves it fails a test; every control (speed, pause, follow, labels, seek, waves, events, lobby round trip, switching episodes) is exercised that way.
+
+**Navigation (all server-driven, no client mod).** Seek backward and forward to any tick, turn, wave, percent or event; `Jump to live` is now a forward fast-forward of the exact timeline, not a keyframe load.
+Menu (`/menu`, opens on join, remote-control style) with speed 1/2/4/8, pause, +-1/10 turns, wave and event stepping, a timeline panel (percent, waves, events list), restart, camera, labels, episode list; chat
+`/seek /next /prev /speed /pause /live /follow /labels /lobby`. HUD badge LIVE / BEHIND LIVE / REPLAY, speed, timeline bar. Lobby: pages, running first, two-line entries (scenario, seed, model (harness), wave/win, score, status),
+running episodes open at the live edge, finished ones replay from the start. Seeks pick the cheapest exact way (continue / replay from tick 0 within `--seek-budget`), else the nearest keyframe (hash-exact, then a flagged branch);
+broadcasts are muted while fast-forwarding (`SpectateNetProvider`) so clients never see snapshots of a world they are not in, then everyone gets the new world once.
+
+**Fidelity.** Snapshot interval 200 -> 60 ms, camera follow 10 -> 30 Hz, engine state set to paused while the replay is paused/waiting (clients froze nothing before), HUD cut to 4-6 lines, at most six plan labels (the stock client
+already draws the builder's active plan: unit snapshots carry `plans`), labels switchable. Not fixable from the server: bullets/effects/sounds are client-simulated (as on any server), >1x speed shows 1x client physics, the core-items panel
+is empty for the core-less spectator team (items are in the HUD). Could not look at the real client's rendering from here; the owner checklist covers it.
+
+**Measured** (details in the doc): seeks 8-540 ms on five scenarios (ground-zero 57k ticks: 260-470 ms forward, 30-540 ms backward), all hash-exact at every keyframe passed; ff rate 57-137k ticks/s. Following a live episode costs the live
+game nothing measurable (2.29 s vs 2.25 s); seeking costs it about +10-20 % while it runs (cache/memory contention between two JVMs; a busy core elsewhere costs nothing), so seeks are rate-limited (next seek waits twice the last duration).
+
+**Open.** Keyframe branches stay approximate (transient state not saved). The seek budget is a wall-clock estimate; very heavy episodes will fall back to keyframes. Shared-mirror semantics: one timeline per episode for all spectators.
+The spec still lists "turn timeline" under the deferred polished UI; a simple one now exists.
+
 ## 2026-11-06 - milestone 4 cleanup: keyframe extras, `serve --spectate`, fingerprinted baselines, hard attack tier, hygiene
 
 **Keyframe extras.** `Episode._keyframe` now writes `keyframes/turn-N.extras.json` next to every `.msav` (generator states, entity id counter, update id, internal time); the mirror's `reloadFrom`

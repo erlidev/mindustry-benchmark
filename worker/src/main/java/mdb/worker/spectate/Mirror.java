@@ -64,6 +64,7 @@ public class Mirror{
     /** Entity snapshot interval in ms (the engine default is 200: units visibly step at 5 Hz). */
     int snapshotMs = 60;
     boolean inSeek;
+    long nextSeekAt, lastSeekNanos;
     /** Measured fast-forward speed in ticks per second (prior until a seek measured it). */
     double ffRate = 20000;
     final Timeline timeline = new Timeline();
@@ -241,9 +242,12 @@ public class Mirror{
                 pollLog();
             }
             SeekReq sk = pendingSeek;
-            if(sk != null){
+            if(sk != null && now >= nextSeekAt){
                 pendingSeek = null;
                 doSeek(sk);
+                // a seek is a burst of full-speed simulation: leave at least twice its duration before the next one (a newer request
+                // replaces the waiting one), so repeated clicking cannot keep a core busy next to the live game
+                nextSeekAt = System.nanoTime() + Math.max(300_000_000L, 2 * lastSeekNanos);
                 continue;
             }
             advance(now);
@@ -750,7 +754,8 @@ public class Mirror{
         lastNanos = System.nanoTime();
         announce(req.who + " went to " + describe() + (landedExact ? "" : " [approximate: keyframe branch]"));
         sendWorld(specs);
-        double ms = (System.nanoTime() - t0) / 1e6;
+        lastSeekNanos = System.nanoTime() - t0;
+        double ms = lastSeekNanos / 1e6;
         String hash = StateHash.compute().total;
         seekLog.add(Jx.obj("target_tick", target, "method", method, "from_tick", startTick, "from_turn", startTurn, "landed_tick", tick,
             "landed_turn", turnsDone, "ff_ticks", ffTicks, "ms", ms, "exact", landedExact, "hash", hash,

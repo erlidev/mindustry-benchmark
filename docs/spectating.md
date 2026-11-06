@@ -27,10 +27,12 @@ Ports 6568-6767 (TCP and UDP) are used by mirrors; open them next to 6567 if a f
 
 - **Mirror worker** (`worker/.../spectate/Mirror.java`). Loads the scenario and seed from `episode.json`, then replays exactly like
   `mdb replay`: per `actions.jsonl` row it applies the logged actions at the logged tick and steps the logged chunks. It is paced at
-  `speed` x real time (1x default; 2x, 4x, pause from the menu), tails the files the live service is still appending to, **waits when it has
+  `speed` x real time (1x default; 2x, 4x, 8x, pause from the menu), tails the files the live service is still appending to, **waits when it has
   caught up**, and never touches the live worker (the cost is reading files, about one more core when playing). At every keyframe row
   it snapshots, hashes and compares with `keyframes.jsonl`; on a mismatch it reloads that live keyframe (`keyframes/turn-NNNN.msav`),
-  re-adds the agents and re-sends the world to every spectator, which shows as a small jump. *Jump to live* does the same with the newest keyframe.
+  re-adds the agents and re-sends the world to every spectator, which shows as a small jump. Seeking and *Jump to live* are described under "Seeking".
+  While the replay is paused or waiting for the live game the engine's game state is set to *paused*, so the clients freeze too (bullets, units and
+  turrets stop instead of carrying on against a server that is not stepping).
 - **One mirror per watched episode**, started on demand by the lobby (a child JVM, `-Xmx512m`), stopped by itself 30 s after the last
   spectator left (`--idle-exit`) and when the lobby dies. Everyone on a mirror shares one timeline.
 - **Real networking.** The mirror and the lobby are ordinary engine servers (`ArcNetProvider`, `net.host(port)`), so the client's build-version
@@ -45,18 +47,59 @@ Ports 6568-6767 (TCP and UDP) are used by mirrors; open them next to 6567 if a f
   (ids are part of the state hash). Votekick is off, names may repeat.
 - **In-game UI** (all server-driven, rendered by the stock client; classic menus rather than the `Call.menuBuilder` DSL because a plain
   menu is enough for five buttons and stays valid across client UI changes):
-  - *Lobby menu*: `Call.menu` with one button per episode. Choosing one starts the mirror and sends `Call.connect(ip, port)`
-    (`core/NetClient.java:393-394`); the redirect host is `127.0.0.1` for loopback clients, else `--public-host` (default: the machine's site-local IPv4).
-  - *Replay controls*: opened on join, reopened with `/controls`. Buttons 1x, 2x, 4x, Pause/Resume, Jump to live, Camera follow/free, Episode list.
-    Chat shortcuts: `/speed 1|2|4`, `/pause`, `/live`, `/follow`, `/lobby`. Controls are shared by everyone; a chat line says who changed what.
-  - *Follow the agent*: `Call.setCameraPosition` to the agent's builder unit every 100 ms for spectators in follow mode (`/follow` frees it).
-  - *HUD text* (`Call.setHudText`, 4 Hz): scenario and agent, tick, turn/limit, wave/win wave, speed, "N s behind live" or "live",
-    turns/tool calls/ticks left, core items, the last four tool calls and the agent's last team message.
-    Everything that originates from the agent (tool arguments, chat) is treated as untrusted: `[` is escaped so it cannot restyle the HUD,
-    values are capped and the chat line is quoted.
-  - *World labels* (`Call.labelReliable`, 2 Hz, re-sent with fixed ids so they refresh instead of stacking, at most 24): `+ block` on each pending build
-    plan, `x block` on deconstruction plans, `> unit` on the target of every commanded unit. There are no engine "markers": `Call.createMarker`
-    is `called = Loc.server`, i.e. it would write into the mirror's own world state.
+  - *Lobby menu*: `Call.menu`, six episodes per page (running first, then newest), two lines per button: `scenario sSEED` and
+    `model (harness) | wave W/WIN | score raw (normalised) | won/lost/running`; buttons *< Newer*, *Running only*, *Refresh*, *Older >*.
+    Choosing one starts the mirror and sends `Call.connect(ip, port)` (`core/NetClient.java:393-394`); the redirect host is `127.0.0.1` for loopback
+    clients, else `--public-host` (default: the machine's site-local IPv4). A running episode opens at its live edge, a finished one replays from the start.
+  - *Replay controls* (`MirrorMenus.java`): opened on join, reopened with `/menu` (aliases `/m`, `/controls`). It is a remote control: every press is
+    followed by the menu again (after the new world has loaded when the press moved the replay); *Close* hides it.
+    Rows: Pause/Resume, 1x 2x 4x 8x; -10 turns, -1, +1, +10 turns; < Wave, Wave >, < Event, Event >; Timeline..., Jump to live (Go to end for a
+    finished episode), Restart; Camera follow/free, Labels on/off, Episode list, Close. The message shows the badge (below), turn, game time, wave, speed,
+    the number of spectators and a timeline bar (`>` playhead, `|` wave, `!` core hit or end; green `=` played).
+  - *Timeline panel*: 0/25/50/75/100 %, one button per wave seen in the log (W1, W2, ...), and *Events...*, a list of 14 events around where you are
+    (wave spawned, core hit, losses, end) with game time; each goes to 2 s before the event.
+  - Chat commands (shared by everyone watching; a chat line says who did what): `/seek <turn | tTICK | wWAVE | PERCENT% | +N | -N | start | live>`,
+    `/next` and `/prev [wave|event|core|loss]`, `/speed 1|2|4|8`, `/pause`, `/live`, `/follow`, `/labels`, `/menu`, `/lobby` (back to the episode list).
+  - *Follow the agent*: `Call.setCameraPosition` to the agent's builder unit (or its core when it is dead) at 30 Hz for spectators in follow mode
+    (`/follow` frees it, per spectator).
+  - *HUD text* (`Call.setHudText`, 4 Hz, 4-6 lines at the top centre under the stock wave bar): the badge **LIVE** (green: a running episode, caught up),
+    **BEHIND LIVE m:ss** (orange, running, trailing) or **REPLAY** (finished episode; "REPLAY - end" at the end), scenario and agent,
+    turn/limit, game time, wave/win wave, speed or *paused* or *waiting for the game*, the timeline bar, core items (5), the last two tool calls and the
+    agent's last team message. Everything that originates from the agent (tool arguments, chat) is untrusted: `[` is escaped so it cannot restyle the
+    HUD, values are capped and the chat line is quoted. `~` after the speed marks an approximate branch (see Seeking).
+  - *World labels* (`Call.labelReliable`, 2 Hz, fixed ids so they refresh instead of stacking): `+ block` on the first six pending build plans, `x block`
+    on deconstruction plans, `> unit` on the target of every commanded unit; `/labels` or the menu switches them off for everyone. The stock client
+    already draws the builder's active plan and beam (the unit snapshot carries `plans`), so the labels only add the queue.
+    There are no engine "markers": `Call.createMarker` is `called = Loc.server`, i.e. it would write into the mirror's own world state.
+
+## Seeking
+
+Everything is measured in game ticks of the logged episode. A seek (menu, `/seek`, `/next`, stdin `seek`/`seek_turn`/`live`) is queued and carried out by the
+mirror's main loop between steps (never inside an engine frame); a newer request replaces a waiting one, and a seek leaves at least twice its own
+duration before the next starts, so clicking cannot keep a core busy next to the live game. It picks the cheapest of three ways to reach the tick
+(estimated from the measured fast-forward rate, `ff_ticks_per_second`; `--seek-budget`, default 6 s, is how long an *exact* way may take):
+
+| Way | Exact? | When |
+| --- | --- | --- |
+| `continue`: fast-forward from where the mirror is | yes, if the mirror is on the exact timeline | forward seeks (and Jump to live) |
+| `replay0`: load the start (map + seed, as `mdb replay`) and fast-forward | yes | backward seeks; Restart; also re-establishes the exact timeline after a keyframe branch |
+| `keyframe`: load the newest keyframe at or before the target (with its extras) and fast-forward | the keyframe's own state hashes exactly; what follows is a branch (the save omits bullets in flight, unit AI, conveyor item phases), flagged `~` in the HUD and `exact_timeline: false` | only when no exact way fits the budget (very long or heavy episodes) |
+
+While fast-forwarding the mirror **mutes broadcast traffic** (`SpectateNetProvider`): clients receive no entity snapshots or reliable calls for a world they
+are not looking at (those would be replayed on the world they load next); once per second each spectator gets a progress HUD text and an empty entity
+snapshot (which resets the client's 20 s "no snapshots" timeout). At the end the world is sent to every spectator once (`Call.worldDataBegin` + a world
+stream, the flow `ServerControl.reload` uses), the controls reappear, and playback continues at the chosen speed. Every keyframe passed on the way is still
+snapshotted and compared with the live hash (the live game snapshotted there, and a snapshot is visible in the state hash): `seeks[]` in the mirror status
+records `method`, `exact`, `ms`, `keyframes_checked/ok` and the state `hash` at the landing tick.
+
+Targets: *turn N* = the end of that turn's `wait`; *wave N*, *next/prev event* use `Timeline.java`, built from the `wait` results in `transcript.jsonl`
+(the events the agent was told about, with exact ticks: `wave_spawned`, `core_damaged`, `core_destroyed`, `building_destroyed`, `unit_lost`, `game_over`;
+a wave without such an event falls back to the turn that first showed it; core hits and losses within 10 s of each other are one entry). Seeks land 2 s
+before the event. The log of a running episode is followed, so new waves and events appear as they happen; seeking beyond the log goes to the live edge.
+
+*Jump to live* is a forward seek to the newest logged row: exact when the mirror is on the exact timeline (it normally is: it never needs a reload),
+so unlike the old keyframe jump it does not start a drifting branch. A mirror started for a running episode (`--start live`, what the lobby does) opens
+there; a finished episode opens at tick 0.
 
 ## Files and commands
 
@@ -67,37 +110,86 @@ Ports 6568-6767 (TCP and UDP) are used by mirrors; open them next to 6567 if a f
 | Headless test client | `mdb.worker.spectate.client.SpectateClient` (a real `NetClient` over `ArcNetProvider`, stub UI) |
 | Tests | `uv run pytest tests/test_spectate.py` (needs the built worker; ~1 min; one episode, at most a mirror + client or lobby + mirror + client at once) |
 | Mirror status | `runs/.spectate/mirrors/<ep>/status.json` (state, tick, lag, spectators, keyframe checks, resyncs, joins with hash sections, rejected actions) and `mirror.log` |
-| Mirror stdin commands (`--watch-stdin`) | `{"cmd":"speed","value":2}`, `{"cmd":"pause","value":true}`, `{"cmd":"live"}`, `{"cmd":"run_to","turn":N}`, `{"cmd":"quit"}` |
+| Mirror stdin commands (`--watch-stdin`) | `{"cmd":"speed","value":2}`, `{"cmd":"pause","value":true}`, `{"cmd":"live"}`, `{"cmd":"seek","tick":N}`, `{"cmd":"seek_turn","turn":N}`, `{"cmd":"run_to","turn":N}`, `{"cmd":"quit"}` |
+| Mirror options | `--start begin|live`, `--seek-budget S` (also `mdb spectate --seek-budget`), `--snapshot-ms 60`, `--speed 1|2|4|8|max` |
+| Headless client | `SpectateClient --steps "say:/seek t5000|wait:2|menu:Replay controls:8|report|sleep:3"`: chat lines, waiting for worlds, pressing menu buttons by index, entity counts; it also runs the real `NetClient` timeouts and client snapshots, and fails if the server drops it |
 
 A mirror also runs stand-alone: `java ... SpectateMain mirror --run-dir runs/EP --data-dir DIR --port 6568 --speed max --exit-at-end --status-file F`
 replays at full speed, checks every keyframe and exits (a cheap "does this log still replay exactly?" check without a second live worker).
 
+## What the spectator sees, and how close it is to a normal game
+
+The mirror is an ordinary server; the stock client does what it does in any multiplayer game. What that means for fidelity:
+
+| Aspect | State |
+| --- | --- |
+| Units, buildings, items, power, waves | Exact on the mirror (bit-exact replay, hash-checked at every keyframe); the client gets them by world stream, entity snapshots and block snapshots like on any server |
+| Unit motion | Entity snapshots every **60 ms** (the engine default is 200 ms: units stepped at 5 Hz; `--snapshot-ms`). The client interpolates between them. Camera follow is set at 30 Hz (was 10 Hz) |
+| Bullets, effects, sounds, weapon fire | Not sent: the client simulates them from the synced state (unit snapshots carry `mounts`, aim and `isShooting`; turrets and drills update on the client), exactly as on any server. They are plausible but not identical to the server's bullets (a shot may look like a miss while the server counted the hit). Nothing the engine draws is missing because of the mirror, but nothing is replayed bit-exactly either |
+| Pause and waiting for the live game | The engine state is set to *paused*, so the clients freeze (before, bullets and units carried on against a stopped server) |
+| Speed above 1x | The server steps faster, the client still simulates at 1x: units jump between snapshots and bullets fly at normal speed. Fine for skimming, not for watching a fight; use 1x for that |
+| Build plans | The unit snapshot carries the builder's queue, so the stock client draws the active plan and the beam; the extra labels (`+ block`, at most six) show the queue and can be turned off (`/labels`) |
+| Team colours | Spectators are on a core-less team (200) because the engine would spawn a unit for a player on a team with a core (and entity ids are part of the state hash). Buildings and units keep their real team colours; the stock core-items panel is empty for team 200, so the items are in the HUD text |
+| HUD | Four to six lines, top centre under the stock wave bar, instead of eight; tool calls reduced to the last two. Agent chat is the quoted `says:` line |
+| Camera zoom, sound volume, UI scale | Client side; the server cannot set them |
+| After a keyframe reload (hash mismatch recovery, or a `keyframe` seek) | A branch: the world is hash-identical at the keyframe, then drifts (bullets in flight, unit AI and conveyor item phases are not in the save). Marked with `~` in the HUD and `exact_timeline: false` in the status; Restart or any seek that fits the budget goes back to the exact timeline |
+
 ## Limits and known approximations
 
 - Every keyframe is written with `keyframes/turn-N.extras.json` (generator states, entity id counter, update id, internal time). A reload
-  restores them, so the reloaded world hashes **exactly** like the live keyframe (`resync_log[].hash_exact` in the mirror status; tested by
-  `test_jump_to_live_restores_the_keyframe_exactly_and_playback_continues`). It is still a branch point: the save omits transient state (bullets in
-  flight, unit AI, conveyor item phases; measured: a restored copy of a ground-zero episode differs from the original in building items by the next
-  keyframe, 10 turns later). So after a reload the mirror may mismatch again at later keyframes in a busy episode and reload again (every 10 turns;
-  20-50 ms plus the world re-sent to each spectator). An exact mirror needs no reloads at all (see STATUS). Logs from before this change have no extras files and still reload, inexactly.
-- The mirror follows the live game at `speed` x real time, so with the model thinking it usually waits, but over a long episode it can
-  fall far behind a fast live game. Use *Jump to live* (latest keyframe, up to 10 turns behind).
-- Seeking backwards is not offered. Fog, Erekir and multi-team episodes are as unsupported here as in the worker.
+  restores them, so the reloaded world hashes **exactly** like the live keyframe (`keyframe_hash_exact` in `seeks[]`, `hash_exact` in `resync_log[]`; tested by
+  `test_keyframe_seek_is_a_hash_exact_but_approximate_branch`). It is still a branch point (see the table). An exact mirror needs no reloads at all
+  (0 of 39 checks mismatched in the first measurements; all seeks above are exact). Logs from before the extras files existed still reload, inexactly.
+- The mirror follows the live game at `speed` x real time, so with the model thinking it usually waits, but over a long episode it can fall far behind a
+  fast live game. *Jump to live* fast-forwards the exact timeline (about 60,000 ticks/s on a ground-zero sized world, so a 15-minute catch-up takes about 1 s;
+  a heavy world with hundreds of units is far slower and falls back to a keyframe once the estimate exceeds `--seek-budget`).
+- A mirror is shared: every spectator on it sees the same tick and every control press moves everyone. A spectator joining a mirror that is already
+  playing starts wherever it is.
+- Fog, Erekir and multi-team episodes are as unsupported here as in the worker.
 - Spectators are not told about episodes that start after they opened the menu: press *Refresh* (or `/episodes` in the lobby).
+- The seek speed bounds how long the world is frozen: a seek that has to replay an hour of a 1,000-unit game would take minutes (the clients are kept
+  alive and see the progress text, but they cannot watch meanwhile). Lower `--seek-budget` to prefer a keyframe branch on such episodes.
+
+## Measured (this machine: Ryzen 5 7600, 12 threads, `-Xmx512m`; reference bot episodes, fresh logs)
+
+Seek latency, one mirror, no client, full-speed fast-forward (`ms` is the whole seek: load or continue, fast-forward with hash checks, world state hash; sending the world to a
+client adds a few ms for ~20 kB):
+
+| Episode | Ticks / turns | ff rate | Forward seek (continue) 25 / 50 / 75 / live | Backward seek (replay from 0) to 50 % / 25 % / start |
+| --- | --- | --- | --- | --- |
+| survival/ground-zero-15 | 56,977 / 135 | 63k ticks/s | 468 / 325 / 259 / 311 ms | 535 / 239 / 29 ms |
+| survival/frozen-forest-15 | 10,931 / 78 | 57k | 136 / 52 / 82 / 107 ms | 118 / 46 / 22 ms |
+| survival/stained-mountains-10 | 14,017 / 89 | 80k | 156 / 61 / 117 / 170 ms | 159 / 103 / 41 ms |
+| lab/power-grid | 36,000 / 120 | 137k | 178 / 88 / 68 / 51 ms | 160 / 74 / 8 ms |
+| attack/legion | 5,107 / 31 | (prior 20k) | 141 / 41 / 61 / 91 ms | 102 / 40 / 18 ms |
+
+(each forward seek jumps a quarter of the episode, 3-14k ticks; every keyframe passed was hash-checked: all ok.) Menu presses add the world reload on the client (a loading
+screen of well under a second on loopback).
+
+Accuracy: seeks by `continue` and `replay0` land on the same state hash as the live game at every keyframe turn, and a mid-turn tick reached forward from the start and again
+backward from the end has the identical hash (`test_seek_backward_and_forward_lands_on_the_exact_state`); the mirror reports `resyncs: 0` through all seeks. A `keyframe`
+seek hashes exactly at the keyframe tick and differs afterwards (tick 5,000 of ground-zero: a different hash than the exact one).
+
+The live episode: with a mirror following it at 1x (start at the live edge, status polling) the reference bot's ground-zero episode takes 2.29 s against 2.25 s alone (noise). While
+the mirror seeks to a random tick four times a second (the worst case, before seeks were rate-limited) the live episode took about +20 % (2.27 s -> 2.7 s), +10 % with the mirror
+pinned to other cores, and no change with a busy Python loop on another core, so it is shared-cache/memory contention between two JVMs and not CPU time. With the rate limit
+(a seek waits twice its own duration) a handful of seeks per episode still costs about +10-12 % *during* the seeks; following costs nothing measurable.
 
 ## For the owner: what to verify by hand with the real desktop client
 
-The headless client proves the protocol, the world, the server-driven packets and the hashes. It cannot show whether the stock UI draws them
+The headless client proves the protocol, the world, the server-driven packets, the timeouts and the hashes. It cannot show whether the stock UI draws them
 well. Please check once with a v160.7 desktop client (same build, or it is kicked):
 
 1. `mdb spectate`, then **Join Game**: the lobby is listed without typing (LAN) and shows version 160 / "official"; across subnets use the `host:6567` field.
-2. The episode menu opens on join, the buttons read well (long scenario/agent names), picking one redirects within a few seconds and the camera ends up on the agent.
-3. Camera: follow mode keeps the builder unit centred; `/follow` frees it and arrow keys/WASD pan; check that you cannot walk a unit (you have none) or place blocks.
-4. HUD text: position, size and line wrapping of the 6-8 line block; colours; it must stay readable at 1080p and on a small window.
-5. Labels: pending-plan labels appear, refresh without flicker, and disappear when the plan is built; command-target labels for commanded units
-   (not covered by the automated tests: the reference bot never commands units).
-6. Controls menu: 1x/2x/4x/pause/jump to live behave, the chat line announces the change, and the world reload on *Jump to live* does not leave the client stuck on a loading screen.
-7. Two clients at once: controls are shared; chat between them works; neither sees the other's chat go to the agent (it cannot).
-8. Leave while watching: the mirror JVM exits ~30 s later (`ps`), the lobby keeps listing the episode.
-9. A client of a different build (e.g. v155) is kicked with the version message, not crashed.
-10. Watching a really live episode (`mdb serve` + `mdb baseline` / a model): the "N s behind live" counter, waiting while the model thinks, and the episode list showing "running" and the current wave.
+2. Episode list: two-line buttons readable (scenario + seed; model, wave, score, status), paging (*Older >*, *Running only*, *Refresh*); a running episode is marked `>` and opens at its live edge, a finished one at its start; the camera ends up on the agent.
+3. **Jump to live** (the reported bug): press it on a running and on a finished episode; the screen goes through a short loading state and then shows the game again, the menu comes back, you stay connected; wait one minute afterwards to be sure. Repeat after pausing.
+4. Every other control, each with a wait: 1x/2x/4x/8x, Pause/Resume, -10/-1/+1/+10 turns, < Wave / Wave >, < Event / Event >, Timeline (0-100 %, W1..Wn, Events...), Restart, Camera, Labels, Episode list (back to the lobby and pick another episode), `/seek 20`, `/seek w5`, `/seek t3000`, `/seek 50%`, `/seek -5`, `/next core`. Check you are never disconnected and the controls menu reappears after a world reload.
+5. The picture is right after a seek backward/forward (buildings, units, wave and items match the HUD; nothing of the previous position is left over), and a long seek shows the "Seeking ... N%" HUD instead of a frozen or black screen.
+6. Camera: follow mode keeps the builder centred and the motion looks smooth (30 Hz); `/follow` frees it and arrow keys/WASD pan; you have no unit and cannot place blocks.
+7. HUD text: 4-6 lines at the top centre, readable at 1080p and on a small window; the badge (LIVE green / BEHIND LIVE / REPLAY) is clear; the timeline bar shows waves (`|`) and core hits (`!`); it does not overlap the stock wave bar or the minimap badly. Does the text still overlap anything on your screen (tell me where)?
+8. Labels: pending-plan labels appear, refresh without flicker, are not too many, disappear when built; `/labels` turns them off; the builder's own plan outline and beam are drawn by the stock client.
+9. Units look smooth at 1x (60 ms snapshots). Is a paused replay completely still (bullets, units)? At 4x the picture is chunky by design.
+10. Two clients at once: controls are shared and each press moves both; chat works; neither sees the other's chat go to the agent (it cannot).
+11. Leave while watching: the mirror JVM exits ~30 s later (`ps`), the lobby keeps listing the episode.
+12. A client of a different build (e.g. v155) is kicked with the version message, not crashed.
+13. Watching a really live episode (`mdb serve` + `mdb baseline` / a model): "BEHIND LIVE m:ss" while trailing, *waiting for the game* while the model thinks, the list showing "running" and the current wave, and new waves/events appearing in the timeline as the game goes on.

@@ -394,6 +394,60 @@ def test_jump_to_live_keeps_the_client_connected(episode_dir, tmp_path):
     assert r["entity_snapshots"] > 20  # snapshots kept flowing into the reloaded world
 
 
+def test_client_navigates_with_menus_and_commands_without_disconnects(episode_dir, tmp_path):
+    """Every control a spectator has, pressed through the real packets: buttons of the controls and timeline menus, chat commands."""
+    kf = {k["turn"]: k for k in _jsonl(episode_dir / "keyframes.jsonl")}
+    steps = "|".join(
+        [
+            "menu:Replay controls:2",  # 2x
+            "sleep:1",
+            "menu:Replay controls:0",  # pause
+            "menu:Replay controls:8",  # +10 turns (reloads the world, controls come back after it)
+            "wait:2",
+            "menu:Replay controls:5",  # -10 turns
+            "wait:3",
+            "menu:Replay controls:10",  # next wave
+            "wait:4",
+            "menu:Replay controls:12",  # next event
+            "wait:5",
+            "menu:Replay controls:13",  # timeline...
+            "menu:Timeline:2",  # 50%
+            "wait:6",
+            "menu:Replay controls:16",  # camera
+            "menu:Replay controls:17",  # labels
+            "say:/seek w9",
+            "wait:7",
+            "say:/seek t0",
+            "wait:8",
+            "say:/prev wave",
+            "say:/follow",
+            "say:/labels",
+            "say:/live",
+            "wait:9",
+            "sleep:2",
+        ]
+    )
+    with MirrorProcess(
+        episode_dir, tmp_path / "m", free_port(), speed="1", start_paused=True, idle_exit=1
+    ) as m:
+        m.wait_event("ready")
+        r = run_client(
+            "--port", str(m.port), "--steps", steps, "--stay", "1", "--timeout", "90", log=tmp_path / "c.log"
+        )
+        s = m.status()
+        assert m.proc.poll() is None
+    assert r["exit_code"] == 0 and r["connected_at_end"] and not r["disconnected"], r["notes"]
+    ticks = [w["tick"] for w in r["worlds"]]
+    assert ticks[:3] == [0, kf[10]["tick"], 0]  # start, +10 turns, -10 turns
+    assert len(ticks) == 9 and ticks[-1] == s["live_tick"], (ticks, r["notes"])
+    assert all(e["exact"] and e["keyframes_ok"] == e["keyframes_checked"] for e in s["seeks"]), s["seeks"]
+    assert s["resyncs"] == 0
+    hud = r["hud"][-1]
+    assert "REPLAY" in hud and "turn " in hud and "wave " in hud
+    titles = {mn["title"] for mn in r["menus"]}
+    assert {"Replay controls", "Timeline"} <= titles
+
+
 def _lobby_port() -> int:
     with socket.socket() as s:
         try:
@@ -460,3 +514,47 @@ def test_lobby_discovery_menu_redirect_and_mirror_world(episode_dir, tmp_path):
     assert r["hud"] and r["labels"] > 0 and r["camera_packets"] > 0
     assert st["rejected_actions"] >= 1  # the spectator's ping/command were refused by the action filter
     assert st["initial_hash_ok"]
+
+
+def test_lobby_round_trip_switching_episodes_and_controls_keep_the_client_connected(episode_dir, tmp_path):
+    """Lobby -> mirror -> controls -> back to the lobby -> pick again: the finished episode replays from the start each time."""
+    runs = episode_dir.parent
+    port = _lobby_port()
+    cmd = lobby_command(
+        runs, port=port, public_host="127.0.0.1", mirror_speed=1, idle_exit=3, mirror_xmx="512m", lobby_xmx="384m"
+    )
+    lobby = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=open(tmp_path / "lobby.log", "w"), text=True)  # noqa: SIM115
+    try:
+        assert lobby.stdout is not None
+        assert json.loads(lobby.stdout.readline())["event"] == "ready"
+        steps = "say:/speed 4|sleep:1|say:/pause|say:/follow|say:/seek 50%|wait:3|say:/lobby|wait:4|menu:Episodes:0|wait:5|sleep:2"
+        r = run_client(
+            "--port",
+            str(port),
+            "--menu-pick",
+            "ground-zero",
+            "--steps",
+            steps,
+            "--stay",
+            "1",
+            "--timeout",
+            "90",
+            log=tmp_path / "client.log",
+            timeout=120,
+        )
+    finally:
+        lobby.terminate()
+        lobby.wait(timeout=15)
+    assert r["exit_code"] == 0 and r["connected_at_end"] and not r["disconnected"], r["notes"]
+    assert [w["map"] for w in r["worlds"]] == [
+        "Benchmark spectator lobby",
+        "Ground Zero",
+        "Ground Zero",
+        "Benchmark spectator lobby",
+        "Ground Zero",
+    ]
+    assert r["worlds"][1]["tick"] < 600  # a finished episode opens at its start (it is already running when the world is sent)
+    assert 0 < r["worlds"][2]["tick"] < 56977  # 50%
+    # the mirror is shared: coming back (within its idle time) finds the same timeline, wherever it is now
+    assert r["worlds"][4]["tick"] >= r["worlds"][2]["tick"] or r["worlds"][4]["tick"] < 600
+    assert len(r["redirects"]) == 3
