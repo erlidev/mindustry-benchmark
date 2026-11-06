@@ -39,11 +39,13 @@ public final class CampaignMethods{
 
         rpc.register("campaign_overview", p -> {
             require();
+            Campaign.settle();
             return CampaignJson.overview();
         });
 
         rpc.register("sector_info", p -> {
             require();
+            Campaign.settle();
             return CampaignJson.sectorInfo(CampaignJson.resolve(p.requireStr("sector")));
         });
 
@@ -162,8 +164,19 @@ public final class CampaignMethods{
             });
         }
 
+        if(Boolean.getBoolean("mdb.debug.rpc")){
+            // TEST-ONLY: destroy the played sector's cores (sector loss).
+            rpc.register("debug_lose", p -> {
+                require();
+                engine.requireGame();
+                for(var core : state.rules.defaultTeam.cores().copy()) core.kill();
+                return Jx.obj("cores_left", state.rules.defaultTeam.cores().size);
+            });
+        }
+
         rpc.register("campaign_score", p -> {
             require();
+            Campaign.settle();
             Jval r = CampaignJson.score();
             Jval nodes = p.raw("nodes");
             if(nodes != null && nodes.isArray()){

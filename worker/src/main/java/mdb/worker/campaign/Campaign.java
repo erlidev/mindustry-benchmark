@@ -147,6 +147,7 @@ public final class Campaign{
 
     /** Writes the current sector and the settings file so that the data directory is a complete checkpoint. */
     public static void flush(){
+        settle();
         Sector cur = currentSector();
         if(cur != null) saveSector(cur);
         Core.settings.forceSave();
@@ -164,6 +165,12 @@ public final class Campaign{
         CoreBuild core = state.rules.defaultTeam.core();
         if(core != null) core.items.each((i, a) -> i.unlock());
 
+        settle();
+        if(state.updateId % 60 == 0) checkAutoUnlocks();
+    }
+
+    /** Runs the work queued by capture / loss events (they fire inside {@code Logic.update}; the world is saved once that frame is done). */
+    public static void settle(){
         if(pendingCapture != null){
             Sector s = pendingCapture;
             pendingCapture = null;
@@ -180,7 +187,6 @@ public final class Campaign{
             saveSector(s);
             Events.fire(new SectorLoseEvent(s));
         }
-        if(state.updateId % 60 == 0) checkAutoUnlocks();
     }
 
     /** Port of {@code Control.checkAutoUnlocks}: unlocks everything with no requirements, an unlocked parent and complete objectives. */
@@ -210,6 +216,7 @@ public final class Campaign{
      * (a save without a core) is regenerated like a new sector instead of re-populating it with derelict copies of the old base.
      */
     public static Entered enterSector(Sector sector, @Nullable Sector origin, long seed){
+        settle();
         Sector cur = currentSector();
         long campaignTick = Engine.tickOffset + (engine.hasGame() ? (long)state.tick : 0);
         if(cur != null) saveSector(cur);

@@ -104,7 +104,12 @@ async def ch1_bot(io: BotIO, max_turns: int = 3000, log: Any = None) -> dict[str
         if where == "core" and not captured:
             pending_n = st.data.get("pending", {}).get("n", 0)
             queue_n = (st.data.get("me") or {}).get("queue_n", 0)
-            if {"mechanical-drill", "conveyor"} <= researched and pending_n == 0 and queue_n < 25 and copper > 25:
+            if (
+                {"mechanical-drill", "conveyor"} <= researched
+                and pending_n == 0
+                and queue_n < 25
+                and copper > 25
+            ):
                 bl = await io.call("list_buildings", limit=500)
                 have = _present(bl.data)
                 budget = copper - 15
@@ -122,8 +127,10 @@ async def ch1_bot(io: BotIO, max_turns: int = 3000, log: Any = None) -> dict[str
                     plans.append({"block": block, "x": x, "y": y, "rotation": rot})
                     if len(plans) >= 60:
                         break
-                if "scatter" in researched and copper - sum(COST[p["block"]] for p in plans) > 120 and not any(
-                    b.get("block") == "scatter" for b in bl.data.get("buildings", [])
+                if (
+                    "scatter" in researched
+                    and copper - sum(COST[p["block"]] for p in plans) > 120
+                    and not any(b.get("block") == "scatter" for b in bl.data.get("buildings", []))
                 ):
                     plans.append({"block": "scatter", "x": SCATTER[0], "y": SCATTER[1], "rotation": 0})
         if plans:
