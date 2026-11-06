@@ -191,3 +191,70 @@ def cmd_replay(args: Any) -> int:
         f"{report['checks'] - len(report['failed'])}/{report['checks']} checks passed, {report['replay_seconds']} s"
     )
     return 0 if report["match"] else 1
+
+
+# ---------------------------------------------------------------------------------------------- audit
+
+
+def sample_rows(
+    rows: list[dict[str, Any]], fraction: float, seed: int = 0, *, minimum: int = 1
+) -> list[dict[str, Any]]:
+    """A reproducible random sample of a bundle's scored episodes (spec "Audit": the operator re-simulates a random 10%).
+    Rows lost to infrastructure failures (no score) are not audited; at least ``minimum`` episode is, when any exist."""
+    import math
+    import random
+
+    eligible = [r for r in rows if r.get("score") and r.get("run_dir") and not r.get("harness_error")]
+    if not eligible:
+        return []
+    n = min(len(eligible), max(minimum, math.ceil(len(eligible) * fraction)))
+    picked = random.Random(seed).sample(range(len(eligible)), n)
+    return [eligible[i] for i in sorted(picked)]
+
+
+def cmd_audit(args: Any) -> int:
+    """``mdb audit <bundle...>``: replay a random fraction of each bundle's episodes and reject scores that do not reproduce."""
+    from .leaderboard import load_bundle
+
+    if not 0 < args.fraction <= 1:
+        sys.exit("--fraction must be in (0, 1]")
+    failed = checked = 0
+    for bpath in args.bundles:
+        b = load_bundle(bpath)
+        picked = sample_rows(b["rows"], args.fraction, args.seed)
+        print(
+            f"{b['meta'].get('bundle', bpath)}: auditing {len(picked)} of {len(b['rows'])} episodes (seed {args.seed})"
+        )
+        results = []
+        for row in picked:
+            run_dir = Path(row["run_dir"])
+            try:
+                report = replay_episode(run_dir)
+                ok, detail = (
+                    report["match"],
+                    f"{report['checks'] - len(report['failed'])}/{report['checks']} checks",
+                )
+            except Exception as e:  # noqa: BLE001 - an unreplayable episode is an audit failure, not a crash
+                ok, detail = False, f"{type(e).__name__}: {e}"
+            checked += 1
+            failed += not ok
+            results.append(
+                {"episode": row["episode"], "scenario": row["scenario"], "match": ok, "detail": detail}
+            )
+            print(f"  {row['episode']}: {'EXACT MATCH' if ok else 'MISMATCH'} ({detail})")
+        (Path(bpath) / "audit.json").write_text(
+            json.dumps(
+                {
+                    "fraction": args.fraction,
+                    "seed": args.seed,
+                    "episodes": len(b["rows"]),
+                    "audited": results,
+                },
+                indent=1,
+            )
+        )
+    print(
+        f"audit: {checked - failed}/{checked} reproduced"
+        + ("" if not failed else "; REJECT the mismatching scores")
+    )
+    return 0 if not failed else 1

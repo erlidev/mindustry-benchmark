@@ -457,6 +457,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     rp.set_defaults(fn=lambda a: __import__("mdb.replay", fromlist=["cmd_replay"]).cmd_replay(a))
 
+    au = sub.add_parser(
+        "audit",
+        help="replay a random fraction (default 10%%) of a results bundle's episodes and reject scores that do not reproduce",
+    )
+    au.add_argument("bundles", nargs="+", help="results/<bundle> directories")
+    au.add_argument(
+        "--fraction", type=float, default=0.1, help="share of episodes to re-simulate (default 0.1)"
+    )
+    au.add_argument(
+        "--seed", type=int, default=0, help="sampling seed (default 0; the same seed picks the same episodes)"
+    )
+    au.set_defaults(fn=lambda a: __import__("mdb.replay", fromlist=["cmd_audit"]).cmd_audit(a))
+
     sp = sub.add_parser(
         "spectate",
         help="spectator lobby: watch live and finished episodes with the official v160.7 client (docs/spectating.md)",

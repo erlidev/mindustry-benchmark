@@ -56,9 +56,16 @@ class Timing:
 
 @dataclass(frozen=True)
 class SlotSpec:
+    """One agent seat. ``tools``: ``default`` (every tool of the mode) or an allowlist of tool names and/or tool groups
+    (session, wait, status, observe, action, mlog, notes, reference, campaign); the session tools, ``wait``, ``get_status``,
+    the notes tools and ``api_manual`` stay available either way. ``visibility`` and ``unfilled`` are reserved for
+    multi-agent play (deferred): only ``full`` / ``forfeit`` are accepted."""
+
     team: str
     role: str = "commander"
-    tools: str = "default"
+    tools: str | tuple[str, ...] = "default"
+    visibility: str = "full"
+    unfilled: str = "forfeit"
 
 
 @dataclass(frozen=True)
@@ -101,6 +108,20 @@ class Scenario:
         return d
 
 
+def pack_info(sc: Scenario) -> dict[str, Any]:
+    """Which scenario pack and revision an episode was drawn from (``server_info``, ``episode.json``): the pack name
+    (``dev`` public, ``private``), the benchmark revision it ships with, and digests of the scenario file and its map,
+    so a changed scenario or map is visible in every log (spec "Version pinning": "scenario-pack version")."""
+    from .pins import BENCHMARK_REVISION
+
+    out: dict[str, Any] = {"pack": sc.pack, "revision": BENCHMARK_REVISION, "scenario": sc.id}
+    if sc.path and Path(sc.path).is_file():
+        out["scenario_sha256"] = hashlib.sha256(Path(sc.path).read_bytes()).hexdigest()
+    if sc.map_sha256:
+        out["map_sha256"] = sc.map_sha256
+    return out
+
+
 def _jsonable(o: Any) -> Any:
     if hasattr(o, "__dataclass_fields__"):
         return {k: _jsonable(getattr(o, k)) for k in o.__dataclass_fields__}
@@ -129,6 +150,28 @@ def _num(where: str, v: Any, lo: float, hi: float, integer: bool = True) -> Any:
     return int(v) if integer else float(v)
 
 
+TOOL_GROUPS = ("session", "wait", "status", "observe", "action", "mlog", "notes", "reference", "campaign")
+
+
+def _tool_allowlist(where: str, v: Any) -> str | tuple[str, ...]:
+    """``default`` or a list of tool names / groups (checked against the registry, with did-you-mean)."""
+    if v == "default":
+        return "default"
+    if not isinstance(v, list) or not v or not all(isinstance(x, str) for x in v):
+        raise ScenarioError(f"{where}: expected 'default' or a non-empty list of tool names / groups")
+    from .tools import TOOL_BY_NAME
+
+    known = sorted(set(TOOL_BY_NAME) | set(TOOL_GROUPS))
+    for x in v:
+        if x not in known:
+            near = difflib.get_close_matches(x, known, n=3)
+            raise ScenarioError(
+                f"{where}: unknown tool or group '{x}'"
+                + (f"; did you mean {', '.join(near)}?" if near else "")
+            )
+    return tuple(v)
+
+
 def parse_scenario(data: Any, path: str = "") -> Scenario:
     if not isinstance(data, dict):
         raise ScenarioError("scenario must be a YAML mapping")
@@ -146,6 +189,7 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
             "slots",
             "timing",
             "scoring",
+            "knowledge",
             "knowledge_tools",
             "show_objectives",
             "pack",
@@ -165,6 +209,18 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         raise ScenarioError("scenario.rules: expected a mapping of Rules fields")
     if rules.get("fog") is True:
         raise ScenarioError("scenario.rules.fog: fog is deferred; leave it false")
+    # Reserved names of deferred features (spec "v1 scope"): accepted by the parser so scenarios written for later versions
+    # fail with an explanation instead of "unknown key", and rejected until the feature exists.
+    if data.get("knowledge", "on") != "on":
+        raise ScenarioError(
+            f"scenario.knowledge: '{data['knowledge']}' is reserved for the closed-book and open-book variants (deferred); "
+            "v1 always runs with the reference on (leave it out, or 'on')"
+        )
+    if data.get("knowledge_tools", True) is not True:
+        raise ScenarioError(
+            "scenario.knowledge_tools: false would switch the knowledge tools off (the closed-book variant, deferred); "
+            "v1 always runs with the reference on"
+        )
     team_rules = data.get("team_rules") or {}
     if not isinstance(team_rules, dict):
         raise ScenarioError("scenario.team_rules: expected {team: {field: value}}")
@@ -176,24 +232,50 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
     for i, s in enumerate(slots_raw):
         if not isinstance(s, dict):
             raise ScenarioError(f"scenario.slots[{i}]: expected a mapping")
-        _check_keys(f"scenario.slots[{i}]", s, {"team", "role", "tools"})
+        _check_keys(f"scenario.slots[{i}]", s, {"team", "role", "tools", "visibility", "unfilled"})
         if not isinstance(s.get("team"), str):
             raise ScenarioError(f"scenario.slots[{i}].team: required (team name, e.g. sharded)")
+        if s.get("visibility", "full") != "full":
+            raise ScenarioError(
+                f"scenario.slots[{i}].visibility: '{s['visibility']}' is reserved (fog of war and per-slot visibility are deferred); use 'full'"
+            )
+        if s.get("unfilled", "forfeit") != "forfeit":
+            raise ScenarioError(
+                f"scenario.slots[{i}].unfilled: '{s['unfilled']}' is reserved for multi-agent play (deferred); "
+                "v1 forfeits a slot that never joins"
+            )
         slots.append(
             SlotSpec(
-                team=s["team"], role=str(s.get("role", "commander")), tools=str(s.get("tools", "default"))
+                team=s["team"],
+                role=str(s.get("role", "commander")),
+                tools=_tool_allowlist(f"scenario.slots[{i}].tools", s.get("tools", "default")),
             )
         )
     if len(slots) > 1:
-        raise ScenarioError("scenario.slots: only one slot is supported in v1 (multi-agent is deferred)")
+        raise ScenarioError(
+            "scenario.slots: only one slot is supported in v1 (multi-agent teams and PvP are deferred; "
+            "slot roles and tool allowlists are already part of the format)"
+        )
 
     t = data.get("timing") or {}
     if not isinstance(t, dict):
         raise ScenarioError("scenario.timing: expected a mapping")
     tf = set(Timing.__dataclass_fields__)
-    _check_keys("scenario.timing", t, tf)
+    _check_keys("scenario.timing", t, tf | {"ticks_per_1k_output_tokens"})
     if t.get("mode", "lockstep") != "lockstep":
-        raise ScenarioError("scenario.timing.mode: only 'lockstep' is implemented in v1")
+        mode_name = t.get("mode")
+        why = {
+            "token_clock": "the token-clock mode (game ticks charged per output token) is deferred",
+            "real_time": "the real-time mode (exhibition only, never scored) is deferred",
+        }.get(str(mode_name), "")
+        raise ScenarioError(
+            f"scenario.timing.mode: '{mode_name}' is not available; only 'lockstep' is implemented in v1"
+            + (f" ({why}; the name is reserved)" if why else " (reserved: token_clock, real_time)")
+        )
+    if "ticks_per_1k_output_tokens" in t:
+        raise ScenarioError(
+            "scenario.timing.ticks_per_1k_output_tokens: reserved for timing.mode token_clock (deferred); lockstep has no token charge"
+        )
     d = Timing()
     timing = Timing(
         mode="lockstep",

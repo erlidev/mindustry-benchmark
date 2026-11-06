@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from mdb.pins import pinned_content_hash
 from mdb.worker_client import WorkerError
 
 
@@ -27,7 +28,7 @@ class FakeWorker:
             "engine": {
                 "version": "160.7",
                 "engine_commit": "x" * 40,
-                "content_hash": "c" * 64,
+                "content_hash": pinned_content_hash(),
                 "benchmark_revision": "mdb-1.0",
             },
             "worker": {"java": "17"},

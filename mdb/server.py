@@ -115,9 +115,15 @@ def build_mcp_server(manager: EpisodeManager, protocol: str = DEFAULT_MODE) -> S
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         token = slot_token(ctx)
         found = manager.resolve(token) if token else None
-        if found is not None and found[0].scenario.mode == "campaign":
-            return types.ListToolsResult(tools=campaign_tools)
-        return types.ListToolsResult(tools=tools)
+        if found is None:
+            return types.ListToolsResult(tools=tools)
+        ep, slot = found
+        listed = campaign_tools if ep.scenario.mode == "campaign" else tools
+        if (
+            ep.scenario.slots[slot.index].tools != "default"
+        ):  # a slot's tool allowlist (scenario slots[].tools)
+            listed = [t for t in listed if ep.tool_allowed(slot, t.name)]
+        return types.ListToolsResult(tools=listed)
 
     async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
         return types.ListResourcesResult(resources=resources)

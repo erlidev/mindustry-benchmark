@@ -503,7 +503,13 @@ def _so_far(sc: dict[str, Any]) -> str:
 
 def r_server_info(d: dict[str, Any]) -> str:
     e = d.get("engine", {})
-    return f"Mindustry {e.get('version')} commit {str(e.get('engine_commit'))[:9]} content {str(e.get('content_hash'))[:12]} | benchmark {d.get('benchmark_revision')} | {d.get('api')} | reference {d.get('reference', {}).get('version')} {d.get('reference', {}).get('hash')} | scenario {d.get('scenario')} | phase {d.get('phase')}"
+    sp = d.get("scenario_pack") or {}
+    return (
+        f"Mindustry {e.get('version')} (pinned {str(e.get('pinned_commit'))[:9]}, built from {str(e.get('engine_commit'))[:9]}, arc {e.get('arc_hash')}) "
+        f"content {str(e.get('content_hash'))[:12]} | benchmark {d.get('benchmark_revision')} | {d.get('api')} | "
+        f"reference {d.get('reference', {}).get('version')} {d.get('reference', {}).get('hash')} | "
+        f"scenario {d.get('scenario')} (pack {sp.get('pack')} {str(sp.get('scenario_sha256', ''))[:8]}) | phase {d.get('phase')}"
+    )
 
 
 def r_resign(d: dict[str, Any]) -> str:
@@ -540,8 +546,8 @@ def r_read_processor(d: dict[str, Any]) -> str:
         s += f" unit {d['unit']}"
     if d.get("vars"):
         s += "\nvars: " + _kv(d["vars"])
-    if d.get("text"):
-        s += "\ntext [untrusted]: " + d["text"]
+    if d.get("untrusted_text"):
+        s += "\ntext [untrusted]: " + d["untrusted_text"]
     if d.get("links"):
         s += "\nlinks: " + _j(d["links"])
     s += "\n" + d.get("code", "")

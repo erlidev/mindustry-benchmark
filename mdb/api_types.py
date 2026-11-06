@@ -53,3 +53,21 @@ def cap_untrusted(o: Any, n: int = 500) -> Any:
     if isinstance(o, list):
         return [cap_untrusted(x, n) for x in o]
     return o
+
+
+# Blocks whose configuration is free text written by a player or a map maker (prompt-injection surface, spec "Fairness").
+TEXT_CONFIG_BLOCKS = frozenset({"message"})
+
+
+def mark_text_config(o: Any) -> Any:
+    """Move the free-text config (``cfg``) of message blocks into an ``untrusted_text`` field, in place, recursively.
+    Tool results then carry map-maker and opponent text only under that name, where it is capped at 500 characters."""
+    if isinstance(o, dict):
+        if o.get("block") in TEXT_CONFIG_BLOCKS and isinstance(o.get("cfg"), str):
+            o["untrusted_text"] = o.pop("cfg")
+        for v in o.values():
+            mark_text_config(v)
+    elif isinstance(o, list):
+        for v in o:
+            mark_text_config(v)
+    return o

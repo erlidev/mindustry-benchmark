@@ -23,9 +23,10 @@ from typing import Any
 import jsonschema
 
 from . import manual, reference, render
-from .api_types import ApiError, ToolResult, cap_untrusted
+from .api_types import ApiError, ToolResult, cap_untrusted, mark_text_config
+from .pins import BENCHMARK_REVISION, PINNED_ARC_HASH, PINNED_ENGINE_COMMIT, engine_problems
 from .runlog import RunLog
-from .scenario import Scenario
+from .scenario import Scenario, pack_info
 from .scoring import OutcomeTracker, needs_stats, objective_text, progress, score_episode
 from .tools import POST_FINISH_OK, PRE_JOIN_OK, TOOL_BY_NAME
 from .worker_client import WorkerClient, WorkerCrashed, WorkerError, WorkerTimeout
@@ -191,6 +192,9 @@ class Episode:
             try:
                 self.worker = self._factory(self.run_dir / "data")
                 self.worker_info = self.worker.start() or {}
+                bad = engine_problems(self.worker_info.get("engine", {}))
+                if bad:
+                    raise RuntimeError("engine does not match the pinned build: " + "; ".join(bad))
                 sc = self.scenario
                 self.load_info = self.worker.load(
                     sc.map_file or sc.map, sc.mode, sc.rules or None, self.seed, sc.team_rules or None
@@ -269,7 +273,9 @@ class Episode:
                 "scenario": self.scenario.to_json(),
                 "seed": self.seed,
                 "created_at": self.t_wall0,
-                "engine": info,
+                "engine": {**info, **self._pins()},
+                "reference": reference.reference_identity(),
+                "scenario_pack": pack_info(self.scenario),
                 "worker": self.worker_info.get("worker", {}) if isinstance(self.worker_info, dict) else {},
                 "map": {k: self.load_info.get(k) for k in ("map", "width", "height", "mode")},
                 "slots": [{"index": s.index, "team": s.team, "role": s.role} for s in self.slots],
@@ -305,6 +311,9 @@ class Episode:
             tick0 = self.tick
             try:
                 data, image = self._dispatch(slot, name, args)
+                data = cap_untrusted(
+                    data
+                )  # whatever a handler forgot: untrusted_text never exceeds 500 characters
                 res = ToolResult(data=data, text=render.render(name, data), image_png=image)
             except ApiError as e:
                 res = self._error_result(e)
@@ -354,6 +363,12 @@ class Episode:
         if tool is None:
             near = difflib.get_close_matches(name, TOOL_BY_NAME, n=3)
             raise ApiError("unknown_tool", f"no tool '{name}'", did_you_mean=near)
+        if not self.tool_allowed(slot, name):
+            raise ApiError(
+                "not_permitted",
+                f"tool '{name}' is not allowed for your slot ({slot.role}); allowed: {', '.join(self._allowed_names(slot))}",
+                allowed=self._allowed_names(slot),
+            )
         errs = sorted(_validator(name).iter_errors(args), key=lambda e: list(e.path))
         if errs:
             e = errs[0]
@@ -417,13 +432,45 @@ class Episode:
         )
         return {k: e[k] for k in keep if k in e}
 
+    # Tools every slot keeps whatever its allowlist says: the session, notes and manual tools, wait and get_status.
+    ALWAYS_ALLOWED = frozenset(
+        {
+            "server_info",
+            "get_briefing",
+            "episode_status",
+            "resign",
+            "wait",
+            "get_status",
+            "api_manual",
+            "notes_read",
+            "notes_write",
+        }
+    )
+
+    def _allowed_names(self, slot: Slot) -> list[str]:
+        return sorted(n for n in TOOL_BY_NAME if self.tool_allowed(slot, n))
+
+    def tool_allowed(self, slot: Slot, name: str) -> bool:
+        """The slot's tool allowlist (scenario ``slots[].tools``): ``default`` allows everything."""
+        spec = self.scenario.slots[slot.index].tools
+        if spec == "default" or name in self.ALWAYS_ALLOWED:
+            return True
+        tool = TOOL_BY_NAME.get(name)
+        return name in spec or (tool is not None and tool.group in spec)
+
+    def _pins(self) -> dict[str, Any]:
+        """The pinned identity next to what the worker reports: ``engine_commit`` is the HEAD of the patched engine
+        tree the jar was built from; ``pinned_commit`` is the upstream v160.7 commit it was patched from."""
+        return {"pinned_commit": PINNED_ENGINE_COMMIT, "pinned_arc_hash": PINNED_ARC_HASH}
+
     def _t_server_info(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
         return {
-            "engine": self._engine_summary(),
+            "engine": {**self._engine_summary(), **self._pins()},
             "api": API_VERSION,
-            "benchmark_revision": self._engine_summary().get("benchmark_revision", "mdb-1.0"),
+            "benchmark_revision": self._engine_summary().get("benchmark_revision", BENCHMARK_REVISION),
             "content_hash": self._engine_summary().get("content_hash"),
             "reference": reference.reference_identity(),
+            "scenario_pack": pack_info(self.scenario),
             "scenario": self.scenario.id,
             "phase": self.phase,
             "mcp_protocol": self.mcp_protocol_info(),
@@ -636,7 +683,7 @@ class Episode:
         }
         if "near" in p:
             p["near"] = _pt(p["near"])
-        r = self.worker.call("list_buildings", p)
+        r = mark_text_config(self.worker.call("list_buildings", p))
         if args.get("detail", "brief") == "brief" and "buildings" in r:
             r["buildings"], runs = merge_runs(r["buildings"])
             if runs:
@@ -648,7 +695,7 @@ class Episode:
             return cap_untrusted(self.worker.call("inspect", {"unit": args["unit"]}))
         if "x" not in args or "y" not in args:
             raise ApiError("invalid_params", "inspect needs x and y, or unit")
-        return cap_untrusted(self.worker.call("inspect", {"x": args["x"], "y": args["y"]}))
+        return cap_untrusted(mark_text_config(self.worker.call("inspect", {"x": args["x"], "y": args["y"]})))
 
     def _t_list_units(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
         p = {
@@ -686,7 +733,10 @@ class Episode:
         return self.worker.call("validate_mlog", {"code": args["code"]})
 
     def _t_read_processor(self, slot: Slot, args: dict[str, Any]) -> dict[str, Any]:
-        return cap_untrusted(self.worker.call("read_processor", {"x": args["x"], "y": args["y"]}))
+        r = self.worker.call("read_processor", {"x": args["x"], "y": args["y"]})
+        if "text" in r:  # the print buffer holds text any program (or a map maker's processor) wrote
+            r["untrusted_text"] = r.pop("text")
+        return cap_untrusted(r)
 
     # ------------------------------------------------------------------ action tools (validate now, apply at the next wait)
 
@@ -1451,7 +1501,13 @@ def merge_runs(buildings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
     from collections import defaultdict
 
     def key(b: dict[str, Any]) -> tuple[Any, ...]:
-        return (b["block"], b.get("rot"), json.dumps(b.get("cfg"), sort_keys=True), b.get("hp") == 1)
+        return (
+            b["block"],
+            b.get("rot"),
+            json.dumps(b.get("cfg"), sort_keys=True),
+            b.get("hp") == 1,
+            b.get("untrusted_text"),  # message blocks with different texts are not one line
+        )
 
     by: dict[tuple[Any, ...], dict[tuple[int, int], dict[str, Any]]] = defaultdict(dict)
     for b in buildings:
@@ -1480,6 +1536,8 @@ def merge_runs(buildings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
                         r["cfg"] = json.loads(k[2])
                     if not k[3]:
                         r["hp"] = "mixed"
+                    if k[4] is not None:
+                        r["untrusted_text"] = k[4]
                     runs.append(r)
     rest = [b for b in buildings if (b["x"], b["y"]) not in taken]
     return rest, runs
