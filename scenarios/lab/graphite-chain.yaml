@@ -28,5 +28,6 @@ briefing: |
   Produce graphite. A coal ore field lies east of your core (about 16 to 30 tiles away); there is no other ore on the
   map. Graphite comes from a graphite press (2 coal -> 1 graphite). Your score is the graphite delivered into your core
   per game minute over the last 5 minutes of the episode (10 game minutes in total). You start with 600 copper and 150
-  lead and cannot mine more of either, so spend them where they raise the graphite rate most.
+  lead and cannot mine more of either, so spend them where they raise the graphite rate most. `lookup` gives block sizes, costs
+  and rates.
   There are no enemies.

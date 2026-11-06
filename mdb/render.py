@@ -159,7 +159,7 @@ def digest_lines(d: dict[str, Any]) -> list[str]:
     left = d.get("left")
     if left:
         lines.append(
-            f"left: {left['turns']} turns, {left['ticks']} ticks, {left['calls_this_turn']} calls this turn, {left['calls_total']} calls total"
+            f"budget left: {left['turns']} turns, {left['ticks']} ticks, {left['calls_this_turn']} calls this turn, {left['calls_total']} tool calls in total"
         )
     return lines
 
@@ -209,6 +209,8 @@ def r_action(d: dict[str, Any]) -> str:
     s = f"queued {d.get('queued', 0)}"
     if d.get("ids"):
         s += f" ({d['ids']})"
+    if d.get("line_tiles"):
+        s += f" line of {d['line_tiles']} tiles"
     s += f"; {d.get('pending', 0)} pending, applied at the next wait"
     for b, f in (d.get("footprint") or {}).items():
         s += f"; {b}: {f}"

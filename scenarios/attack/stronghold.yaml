@@ -29,5 +29,4 @@ briefing: |
   The enemy has unlimited resources: its turrets never run out of ammo and it rebuilds what you destroy.
   You win when no enemy core is left; a win scores 1 plus the fraction of the time limit you had left, anything else scores
   the fraction of the enemy core's health you removed. You may not build within 20 tiles of an enemy core. You lose if your core is destroyed. You start with copper, lead and
-  500 graphite, and copper and lead ore lie beside your core. Your builder can carry items from your core to a turret within
-  ~27 tiles of it.
+  500 graphite, and copper and lead ore lie beside your core. `lookup` gives turret ranges, costs and ammo.

@@ -29,4 +29,4 @@ briefing: |
   sand-yielding darksand (a drill on plain floor mines sand), a coal ore field lies about 15 to 27 tiles east of the core,
   and a small coal patch lies 6 tiles east of the core. Combustion generators burn coal for power. Your score is the
   silicon delivered into your core per game minute over the last 5 minutes of the episode (10 game minutes in total).
-  You start with 800 copper and 300 lead and cannot mine either. There are no enemies.
+  You start with 800 copper and 300 lead and cannot mine either. There are no enemies. `lookup` gives block sizes, costs and rates.

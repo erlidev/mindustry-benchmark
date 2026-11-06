@@ -1,5 +1,60 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 4 (part): public scenario pack, scoring for all v1 modes, baselines, private-pack mount
+
+Owner guide: `docs/scenarios.md`. Code: `mdb/scoring.py`, `mdb/scenario.py`, `mdb/refbots.py`, `mdb/refplan.py`, `mdb/baselines.py` (`mdb baseline generate`), worker
+`ScoreStats.java` (`score_stats` RPC) and `mapgen/MapGen.java` (`mdb mapgen`). Tests: `tests/test_scenarios.py` (pack integrity, stale baselines, scoring math, private mount, reference + replay).
+
+**Scoring** (spec table): survival = waves survived (ties: core hp, building *value* lost = sum of build-cost item amounts of destroyed own buildings); attack = one scalar
+(no win: fraction of enemy core health removed; win: `1 + (1 - ticks/max_ticks)`; tie: own building value lost); lab = `item_rate` (items delivered into cores per game minute over the last
+5 minutes of the episode; ties: build value spent, power surplus) or `power_rate` (mean power produced over the same window). Deliveries come from the engine's `state.stats.coreItemCount`
+(`CoreBlock.java:889-894`), sampled every 60 ticks by the worker; lab scenarios ban `unloader` because a core-unloader-core loop would inflate that counter. Normalization unchanged
+(clamp, unclamped superhuman margin). Baselines are generated (`scenarios/baselines.json`: seeds, per-seed raw, mean, episode ids, scenario+map fingerprint) and loaded into `scoring.idle_baseline/reference`.
+Live episode and `mdb replay` share one `OutcomeTracker`, so replay recomputes value-lost, enemy-core fraction and delivery rates (all compared in the table below).
+
+**Public development pack (`pack: dev`, set `core-v1`)** - idle / reference are means over seeds 0,1,2; "replay" is `mdb replay` on seed 0 of each (idle and reference): all 20 EXACT MATCH.
+
+| Scenario | Map | Metric | Idle | Reference | Replay |
+| --- | --- | --- | ---: | ---: | --- |
+| lab/copper-lead-throughput | custom `lab-copper-lead` | copper+lead per min, last 5 min | 0 | 1053.4 | exact |
+| lab/graphite-chain | custom `lab-graphite` | graphite per min | 0 | 120.0 | exact |
+| lab/silicon-power | custom `lab-silicon` | silicon per min | 0 | 90.0 | exact |
+| lab/power-grid | custom `lab-power` | mean power produced (units/s) | 0 | 897.2 | exact |
+| survival/ground-zero-15 | built-in groundZero | waves survived (of 15) | 1 | 15 | exact |
+| survival/frozen-forest-15 | built-in frozenForest | waves (of 15) | 1 | 13 | exact |
+| survival/craters-12 | built-in crateredBattleground | waves (of 12) | 5 | 10 (8, 10, 12) | exact |
+| survival/stained-mountains-10 | built-in stainedMountains | waves (of 10) | 1 | 8 | exact |
+| attack/outpost | custom `attack-outpost` | attack scalar (0-2) | 0 | 1.9495 | exact |
+| attack/stronghold | custom `attack-stronghold` | attack scalar (0-2) | 0 | 1.9496 | exact |
+
+Seeds change nothing in the lab and attack scenarios (no randomness: fixed maps, deterministic AIs), so their three seeds agree; survival varies only on craters. The reference bots: labs and
+attack are exact-coordinate layout runners / a hail battery fed by hand; survival uses a terrain planner (copper field, belt into the core, router chain with duos). They are modest: frozen-forest 13/15,
+craters 10/12, stained-mountains 8/10 die at the last waves. `mdb run --scenario-set core-v1 --model mock-idle --seeds 1` runs the whole set through the harness; the idle rows score 0.
+
+**Engine facts found while building the pack**
+- **World processors reset the wave timer.** frozenForest, crateredBattleground and stainedMountains carry privileged world processors that keep `waveTimer` off and the countdown frozen (the countdown stayed at its initial value for 100,000 ticks). Rule
+  `disableWorldProcessors: true` (`LogicBlock.java:554`) fixes it; scenarios set it with `waveTimer`, spacings, `winWave` and a loadout. Ground Zero does not need it.
+- **`enemyCoreBuildRadius`** defaults to 400 units (50 tiles): no building within it, which puts every hail position out of range of the enemy core. Attack scenarios set 160 (20 tiles).
+- Maps loaded from a `.msav` run the map's `genfilters` on every load; a map written without the tag gets the default filter list (random ore and boulder scatter). `MapGen` writes `genfilters=[]`.
+- `Turret` ranges in the records are in tiles: duo 20, hail 29.4 (so hails outrange duos); the silicon smelter is 2x2 in v160.7 (`GenericCrafter` size 2).
+- Attack mode with `infiniteResources` on the enemy team makes its turrets and factories ignore ammo/power (`BuildingComp.cheating()`); `buildAi` only refills the core when the map has no ground spawn.
+- `transfer_items` validates `give` against what the unit carries *now*, so take and give need separate turns (the reference bot and the Claude play-test both hit it).
+- Worker events are capped at 40 per `step`; `built` / `building_destroyed` aggregates are per block, so building value is exact unless a single step has more than ~35 distinct events (none seen).
+
+**Claude play-tests** (`claude -p`, Sonnet 5.5, medium, `--autocompact 400000`, `--tools ""`, MCP tools only, own service on :18750):
+- lab/silicon-power seed 0: **30 silicon/min (raw), 0.33 normalized**, 17 turns, 62 tool calls, 126 s, 0.41 USD. Built one smelter with coal and sand on one mixed belt, which jammed; fixed with an overflow gate after losing ~14,000 ticks. Briefing was clear
+  (it found the goal, window and ore, used `lookup`). Confusion: it assumed the smelter is 3x3 (it is 2x2: now the briefing says `lookup` has sizes); `build_line` answered "queued 1" for a multi-tile line (now also `line of N tiles`).
+- attack/outpost seed 0: **won at tick 2975, raw 1.917, 0.984 normalized**, no losses; 8 hails 23 tiles from the core, hand-fed. Confusion: the status line `2490 calls total` read as used, not left (now "budget left: ... tool calls in total"); `unit_cap: 0`
+  in the briefing rules (now hidden when 0); the briefing's range sentence was ambiguous (reworded). The outpost briefing named hails, which made the task a one-shot; both attack briefings now only point at `lookup`.
+- attack/stronghold seed 0 (shorter briefing): **won at tick 2992, 0.997 normalized**; same plan (8 hails, graphite from the core while hovering between). So both attack scenarios are **easy for Sonnet 5.5**; harder variants (enemy unit production, hails covering the build line,
+  `enemyCoreBuildRadius` beyond hail range so ground units or ripples are needed) belong in the next iteration and in the private pack.
+
+**Open**
+- The survival reference bots stop at a fixed layout (copper piles up late in stained-mountains); a hand-fed top-up phase would raise them. Not tuned further on purpose.
+- Lab/attack baselines are seed-independent, so their 95% CIs over seeds are degenerate for deterministic agents; the private pack should add map variants (or random ore placement from the seed).
+- Attack scoring uses enemy core health only; a base whose cores are shielded by menders or force projectors could make "fraction removed" jumpy.
+- `mdb baseline generate` fingerprints scenario + map, not bot code: regenerate after editing a reference bot.
+
 ## 2026-11-05 - milestone 4 (part): live spectating v1
 
 **Done** (reference: `docs/spectating.md`; tests: `tests/test_spectate.py`, 6 tests, ~1 min, real engine). `mdb spectate` runs a lobby JVM (LAN discovery, episode menu, `Call.connect` redirect);

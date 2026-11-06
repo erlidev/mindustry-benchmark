@@ -26,7 +26,7 @@ are not implemented; the worker rejects `fog: true`.
 | `mdb/` | Python package: game API service, MCP adapter (`/mcp/v1`), operator CLI `mdb`, scenarios, scoring |
 | `harness/` | Reference harness: fixed prompt, context policy, provider adapters, `models.yaml` (docs/harness.md) |
 | `docker/` | Inspect sandbox (egress-limited) and generic harness container recipe |
-| `scenarios/` | Scenario YAML files (`<family>/<name>.yaml`) |
+| `scenarios/` | Public development pack (`pack: dev`): `<family>/<name>.yaml`, `maps/*.msav` (generated), `sets/`, `baselines.json` (generated). The private pack is mounted via `MDB_PRIVATE_SCENARIOS`, never committed (`docs/scenarios.md`) |
 | `tests/` | Python tests (pytest); Java tests live under `worker/` |
 | `third_party/` | Gitignored. Mindustry clone at the pinned commit |
 | `.tools/` | Gitignored. Local JDK 17 (no system-wide installs) |
@@ -108,7 +108,10 @@ uv run mdb serve --mcp-protocol latest      # opt in to newer MCP revisions; def
 uv run mdb serve --episode survival/ground-zero-15 --seed 3   # service + one episode, prints token and `claude mcp add` command
 uv run mdb episode create --scenario survival/ground-zero-15 --seed 3   # on a running service: slot token, MCP URL, claude command
 uv run mdb episode list | status <id> | abort <id> | export <id>
-uv run mdb baseline idle|reference --seeds 0,1,2   # scripted bots through the real MCP endpoint (docs/playtest.md)
+uv run mdb baseline idle|reference --scenario <id> --seeds 0,1,2   # scripted bots through the real MCP endpoint (docs/playtest.md)
+uv run mdb baseline generate --set core-v1 --seeds 0,1,2   # idle + reference over a set -> <root>/baselines.json (never hand-typed; docs/scenarios.md)
+uv run mdb mapgen [--only lab-graphite]     # regenerate scenarios/maps/*.msav with the Java MapGen
+MDB_PRIVATE_SCENARIOS=/path/to/private-pack uv run mdb run --scenario-set <private set> ...   # private pack: same layout as scenarios/, never committed
 engine/scripts/build-reference.sh [--no-verify|--verify-only]   # regenerate reference/ from the engine, run the 2% measurement checks, rewrite manifest.json
 uv run pytest tests/test_reference.py       # reference coverage, manual citations, result-size ceilings, name resolution
 uv run pytest tests/test_service_unit.py tests/test_mcp_integration.py tests/test_context_size.py tests/test_baselines.py   # service tests
@@ -122,4 +125,4 @@ uv run pytest tests/test_harness.py tests/test_provider_http.py tests/test_leade
 ```
 
 Worker protocol, process model and error codes: `docs/worker-rpc.md`. Python client: `mdb/worker_client.py`.
-How to play-test an episode from Claude Code: `docs/playtest.md`. Running models, harnesses, replays, leaderboards: `docs/harness.md`. Run logs: `runs/<episode>/` (transcript, actions, metrics, snapshots).
+Scenario packs, scoring metrics, baselines, private pack: `docs/scenarios.md`. How to play-test an episode from Claude Code: `docs/playtest.md`. Running models, harnesses, replays, leaderboards: `docs/harness.md`. Run logs: `runs/<episode>/` (transcript, actions, metrics, snapshots).

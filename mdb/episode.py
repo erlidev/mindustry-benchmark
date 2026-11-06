@@ -464,6 +464,8 @@ class Episode:
                     "build_cost_multiplier",
                     "infinite_resources",
                 )
+                and not (k == "unit_cap" and not v)  # 0 = the engine default, nothing to tell the agent
+                and not (k.startswith(("wave_", "initial_wave", "win_wave")) and not rules.get("waves", True))
             },
             "budgets": self._budgets(),
             "enemy_team": rules.get("wave_team"),
@@ -773,9 +775,10 @@ class Episode:
             if k in a:
                 act[k] = a[k]
         f, t = act["from"], act["to"]
-        return self._single(
-            slot, "build_line", act, f"line {a['block']} {f['x']},{f['y']}->{t['x']},{t['y']}"
-        )
+        out = self._single(slot, "build_line", act, f"line {a['block']} {f['x']},{f['y']}->{t['x']},{t['y']}")
+        # one queued action places every tile of the line (checked again at apply time)
+        out["line_tiles"] = max(abs(t["x"] - f["x"]), abs(t["y"] - f["y"])) + 1
+        return out
 
     def _t_build_schematic(self, slot: Slot, a: dict[str, Any]) -> dict[str, Any]:
         act = {"type": "build_schematic", **{k: a[k] for k in ("data", "x", "y", "rotation") if k in a}}
