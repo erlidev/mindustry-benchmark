@@ -92,7 +92,7 @@ def test_summary_groups_by_scenario_and_model_with_margin_and_efficiency(tmp_pat
     assert [o["model"] for o in s["overall"]] == ["m1", "m2"]
     md = render_markdown(s)
     assert (
-        "| survival/ground-zero-15 | m1 | reference 1 | 5 (+1 infra failures excluded)" in md
+        "| survival/ground-zero-15 | m1 [effort=medium] | reference 1 | 5 (+1 infra failures excluded)" in md
         and "Superhuman margin" in md
     )
     json.dumps(s)  # JSON-serialisable
@@ -108,3 +108,15 @@ def test_scenario_sets_and_seed_specs():
     assert parse_seeds("5") == [0, 1, 2, 3, 4] and parse_seeds("0,3,7") == [0, 3, 7]
     with pytest.raises(ScenarioError, match="known sets"):
         load_set("nope")
+
+
+def test_rows_are_model_plus_reasoning_and_different_settings_are_not_merged(tmp_path):
+    a = mk_bundle(tmp_path, "a", "m", [15, 15])
+    b = mk_bundle(tmp_path, "b", "m", [1, 1])
+    meta = json.loads((b / "bundle.json").read_text())
+    meta["harness"]["model"]["reasoning"] = {"effort": "high"}
+    (b / "bundle.json").write_text(json.dumps(meta))
+    s = summarize([a, b])
+    assert len(s["rows"]) == 2 and len(s["overall"]) == 2
+    md = render_markdown(s)
+    assert "m [effort=medium]" in md and "m [effort=high]" in md

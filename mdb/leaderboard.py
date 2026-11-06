@@ -66,7 +66,7 @@ def _mean(xs: list[float]) -> float | None:
 
 def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dict[str, Any]:
     """Group episode rows by (scenario, model, harness+version) across all given bundles."""
-    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for b in map(load_bundle, bundles):
         meta = b["meta"]
         model = meta["model"]
@@ -79,7 +79,7 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
         )
         for row in b["rows"]:
             g = groups.setdefault(
-                (row["scenario"], model, label),
+                (row["scenario"], model, label, reasoning),
                 {
                     "scenario": row["scenario"],
                     "model": model,
@@ -99,7 +99,7 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
                 continue
             g["rows"].append(row)
     out_rows = []
-    for (_sc, _m, _h), g in sorted(groups.items()):
+    for (_sc, _m, _h, _r), g in sorted(groups.items()):
         rows = g["rows"]
         norm = [r["score"]["normalized"] for r in rows if r["score"].get("normalized") is not None]
         raw = [r["score"]["raw"] for r in rows]
@@ -131,17 +131,18 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
             entry[key] = _mean(vals)
         out_rows.append(entry)
     # overall per model+harness: mean of scenario means (each scenario counts once)
-    by_model: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    by_model: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for e in out_rows:
-        by_model[(e["model"], e["harness"])].append(e)
+        by_model[(e["model"], e["harness"], e["reasoning"])].append(e)
     overall = []
-    for (m, h), es in sorted(by_model.items()):
+    for (m, h, rs), es in sorted(by_model.items()):
         sc = [e["score_mean"] for e in es if e["score_mean"] is not None]
         mg = [e["superhuman_margin"] for e in es if e["superhuman_margin"] is not None]
         overall.append(
             {
                 "model": m,
                 "harness": h,
+                "reasoning": rs,
                 "scenarios": len(es),
                 "episodes": sum(e["n"] for e in es),
                 "score_mean": _mean(sc),
@@ -167,6 +168,23 @@ def _g(v: float | None) -> str:
     return f"{v:.0f}" if abs(v) >= 100 else f"{v:.2f}".rstrip("0").rstrip(".")
 
 
+def _model_label(row: dict[str, Any]) -> str:
+    """Models-track rows are model + reasoning setting (spec "Reporting rules")."""
+    if not row.get("reasoning"):
+        return str(row["model"])
+
+    def flat(v: Any, prefix: str = "") -> list[str]:
+        if isinstance(v, dict):
+            return [x for k, sub in sorted(v.items()) for x in flat(sub, f"{prefix}{k}.")]
+        return [f"{prefix[:-1]}={v}"]
+
+    try:
+        parts = flat(json.loads(row["reasoning"]))
+    except ValueError:
+        parts = [str(row["reasoning"])]
+    return f"{row['model']} [{', '.join(parts)}]"
+
+
 def render_markdown(summary: dict[str, Any]) -> str:
     lines: list[str] = []
     if len(summary["overall"]) > 0:
@@ -178,7 +196,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         ]
         for o in summary["overall"]:
             lines.append(
-                f"| {o['model']} | {o['harness']} | {o['scenarios']} | {o['episodes']} | {_f(o['score_mean'])} | {_f(o['superhuman_margin'])} |"
+                f"| {_model_label(o)} | {o['harness']} | {o['scenarios']} | {o['episodes']} | {_f(o['score_mean'])} | {_f(o['superhuman_margin'])} |"
             )
         lines.append("")
     lines += [
@@ -202,7 +220,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
             else ""
         )
         lines.append(
-            f"| {e['scenario']} | {e['model']} | {e['harness']} | {e['n']}{note} | {_f(e['score_mean'])} | {ci_s} | {_f(e['raw_mean'], 2)} | "
+            f"| {e['scenario']} | {_model_label(e)} | {e['harness']} | {e['n']}{note} | {_f(e['score_mean'])} | {ci_s} | {_f(e['raw_mean'], 2)} | "
             f"{_f(e['superhuman_margin'])} | " + " | ".join(_g(e[k]) for k, _l in EFFICIENCY) + " |"
         )
     lines.append("")
