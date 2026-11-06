@@ -75,12 +75,31 @@ def print_episode_created(d: dict[str, Any]) -> None:
         print(f"  stdio shim:  mdb mcp-stdio --url {s['mcp_url']} --token {s['token']}")
 
 
+def declared_setup(args: argparse.Namespace) -> dict[str, Any]:
+    """Self-reported setup of a hand-run episode (spec "Fairness": self-run harnesses declare their web setting; the
+    result is labelled self-reported). Written to episode.json as ``declared``; a verified row needs an operator re-run."""
+    d = {
+        k: v
+        for k, v in (
+            ("model", getattr(args, "model", None)),
+            ("harness", getattr(args, "harness", None)),
+            ("harness_version", getattr(args, "harness_version", None)),
+            ("web", getattr(args, "web", None)),
+        )
+        if v
+    }
+    return {"track": "self_reported", **d} if d else {}
+
+
 def cmd_episode(args: argparse.Namespace) -> int:
     op = _operator(args)
     if args.action == "create":
         body: dict[str, Any] = {"scenario": args.scenario, "seed": args.seed}
         if args.override:
             body["overrides"] = json.loads(args.override)
+        declared = declared_setup(args)
+        if declared:
+            body["info"] = {"declared": declared}
         print_episode_created(op.req("POST", "/episodes", json=body).json())
     elif args.action == "list":
         eps = op.req("GET", "/episodes").json()["episodes"]
@@ -384,6 +403,14 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--scenario", required=True)
     c.add_argument("--seed", type=int, default=0)
     c.add_argument("--override", help='JSON overrides, e.g. \'{"timing": {"max_turns": 50}}\'')
+    c.add_argument("--model", help="self-reported: the model that will play (recorded in episode.json)")
+    c.add_argument("--harness", help="self-reported: the harness that will play, e.g. claude-code")
+    c.add_argument("--harness-version", help="self-reported: that harness's version")
+    c.add_argument(
+        "--web",
+        choices=["off", "on", "unknown"],
+        help="self-reported: whether the harness has web access; results are labelled self-reported with this setting",
+    )
     esub.add_parser("list")
     for name in ("status", "abort"):
         x = esub.add_parser(name)

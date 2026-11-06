@@ -294,3 +294,24 @@ def test_audit_command_replays_the_sample_and_fails_on_a_mismatch(tmp_path: Path
     replay.cmd_audit(args)
     assert len(seen) == 1
     assert "reproduced" in capsys.readouterr().out
+
+
+def test_episode_create_flags_record_a_self_reported_setup(make):
+    import argparse
+
+    from mdb.cli import declared_setup
+
+    assert declared_setup(argparse.Namespace(model=None, harness=None, harness_version=None, web=None)) == {}
+    d = declared_setup(argparse.Namespace(model="m", harness="claude-code", harness_version="2.1", web="off"))
+    assert d == {
+        "track": "self_reported",
+        "model": "m",
+        "harness": "claude-code",
+        "harness_version": "2.1",
+        "web": "off",
+    }
+    ep = make()
+    ep.extra_info = {"declared": d}
+    ep.abort()
+    assert ep.result["declared"]["web"] == "off"
+    assert json.loads((ep.run_dir / "metrics.json").read_text())["declared"]["track"] == "self_reported"

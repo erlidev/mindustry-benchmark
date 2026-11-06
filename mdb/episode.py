@@ -1390,6 +1390,8 @@ class Episode:
         }
         if self.error:
             self.result["error"] = self.error
+        if self.extra_info.get("declared"):  # a hand-run harness's own declaration: the row is self-reported
+            self.result["declared"] = self.extra_info["declared"]
         self.runlog.write_json("metrics.json", self.result)
         self._write_episode_json()
         self._abort_worker()
