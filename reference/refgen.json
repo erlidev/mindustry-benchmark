@@ -1,0 +1,16 @@
+{
+  "engine_version": "160.7",
+  "build": 160,
+  "revision": 7,
+  "engine_content_hash": "5c5e496e5c5ce29dd0726c492be7b72497106d3925e3d742ef41cb5e98fced8c",
+  "engine_info_patchset_sha256": "58f7701744644542ce4dcfc7cb9e3901a9323b3b48307c3d95f7bec1f91a14f2",
+  "engine_info_engine_commit": "bd654860db5a332540ab190a3e6e7d5f60b96324",
+  "engine_info_benchmark_revision": "mdb-1.0",
+  "engine_info_arc_hash": "7445105cd2",
+  "engine_info_pinned_commit": "17012d61d9e4c3cbd9820d87e81c24495486ac53",
+  "engine_info_arc_source": "jitpack",
+  "engine_info_jar_sha256": "8a81333ea578594a8cd1e7cebeacb24dafbf3a3d972785351bd6e7842953cbaf",
+  "engine_info_engine_version": "160.7",
+  "engine_info_jar_content_sha256": "f1a44bdd6f29bf09107fbb1f08656545037d651ee59d060b6be46abcb3f263a7",
+  "records": 721
+}

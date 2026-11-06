@@ -1,0 +1,265 @@
+[
+  {
+    "id": "drill.mechanical-drill.copper4",
+    "what": "items/s",
+    "expected": 0.369231,
+    "measured": 0.368333,
+    "err_pct": 0.243064,
+    "pass": true
+  },
+  {
+    "id": "drill.mechanical-drill.lead4",
+    "what": "items/s",
+    "expected": 0.369231,
+    "measured": 0.368333,
+    "err_pct": 0.243064,
+    "pass": true
+  },
+  {
+    "id": "drill.mechanical-drill.copper1",
+    "what": "items/s",
+    "expected": 0.0923077,
+    "measured": 0.0933333,
+    "err_pct": 1.1111,
+    "pass": true
+  },
+  {
+    "id": "drill.pneumatic-drill.titanium4",
+    "what": "items/s",
+    "expected": 0.436364,
+    "measured": 0.436667,
+    "err_pct": 0.0693611,
+    "pass": true
+  },
+  {
+    "id": "drill.mechanical-drill.copper4.water",
+    "what": "items/s",
+    "expected": 0.945231,
+    "measured": 0.943333,
+    "err_pct": 0.200762,
+    "pass": true
+  },
+  {
+    "id": "crafter.graphite-press.out.graphite",
+    "what": "items/s",
+    "expected": 0.666667,
+    "measured": 0.666667,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.graphite-press.in.coal",
+    "what": "items/s",
+    "expected": 1.33333,
+    "measured": 1.33333,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.silicon-smelter.out.silicon",
+    "what": "items/s",
+    "expected": 1.5,
+    "measured": 1.5,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.silicon-smelter.in.coal",
+    "what": "items/s",
+    "expected": 1.5,
+    "measured": 1.5,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.silicon-smelter.in.sand",
+    "what": "items/s",
+    "expected": 3,
+    "measured": 3,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.kiln.out.metaglass",
+    "what": "items/s",
+    "expected": 2,
+    "measured": 2,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.kiln.in.lead",
+    "what": "items/s",
+    "expected": 2,
+    "measured": 2,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "crafter.kiln.in.sand",
+    "what": "items/s",
+    "expected": 2,
+    "measured": 2,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "conveyor.conveyor",
+    "what": "items/s (record items_per_s)",
+    "expected": 5,
+    "measured": 5,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "conveyor.conveyor.displayed",
+    "what": "items/s vs engine displayedSpeed",
+    "expected": 5,
+    "measured": 5,
+    "err_pct": 0,
+    "pass": true,
+    "note": "engine discrepancy: displayedSpeed is the UI number, not the throughput"
+  },
+  {
+    "id": "conveyor.titanium-conveyor",
+    "what": "items/s (record items_per_s)",
+    "expected": 11.25,
+    "measured": 11.25,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "conveyor.titanium-conveyor.displayed",
+    "what": "items/s vs engine displayedSpeed",
+    "expected": 10,
+    "measured": 11.25,
+    "err_pct": 12.5,
+    "pass": true,
+    "documented_discrepancy": true,
+    "note": "engine discrepancy: displayedSpeed is the UI number, not the throughput"
+  },
+  {
+    "id": "turret.duo.copper.dps_vs_copper-wall-large",
+    "what": "damage/s to building",
+    "expected": 27,
+    "measured": 27,
+    "err_pct": 0,
+    "pass": true,
+    "note": "wall copper-wall-large armor 0.0"
+  },
+  {
+    "id": "turret.duo.copper.dps_vs_beryllium-wall-large",
+    "what": "damage/s to building",
+    "expected": 21,
+    "measured": 21,
+    "err_pct": 0,
+    "pass": true,
+    "note": "wall beryllium-wall-large armor 2.0"
+  },
+  {
+    "id": "turret.duo.graphite.dps_vs_tungsten-wall-large",
+    "what": "damage/s to building",
+    "expected": 9.6,
+    "measured": 9.6,
+    "err_pct": 0,
+    "pass": true,
+    "note": "wall tungsten-wall-large armor 14.0"
+  },
+  {
+    "id": "turret.hail.graphite.dps_vs_copper-wall-large",
+    "what": "damage/s to building (record dps counts full splash)",
+    "expected": 53,
+    "measured": 30.9375,
+    "err_pct": 41.6274,
+    "pass": true,
+    "documented_discrepancy": true,
+    "note": "engine behaviour: splash vs buildings is reduced by falloff; wall copper-wall-large armor 0.0"
+  },
+  {
+    "id": "turret.lancer.power.dps_vs_copper-wall-large",
+    "what": "damage/s to building",
+    "expected": 26.25,
+    "measured": 26.25,
+    "err_pct": 0,
+    "pass": true,
+    "note": "wall copper-wall-large armor 0.0"
+  },
+  {
+    "id": "power.combustion-generator.power",
+    "what": "power units/s",
+    "expected": 60,
+    "measured": 60,
+    "err_pct": 0,
+    "pass": true,
+    "note": "fuel coal"
+  },
+  {
+    "id": "power.combustion-generator.fuel",
+    "what": "items/s",
+    "expected": 0.5,
+    "measured": 0.5,
+    "err_pct": 0,
+    "pass": true
+  },
+  {
+    "id": "power.steam-generator.power",
+    "what": "power units/s",
+    "expected": 330,
+    "measured": 330,
+    "err_pct": 0,
+    "pass": true,
+    "note": "fuel coal"
+  },
+  {
+    "id": "power.steam-generator.fuel",
+    "what": "items/s",
+    "expected": 0.666667,
+    "measured": 0.665,
+    "err_pct": 0.25,
+    "pass": true
+  },
+  {
+    "id": "power.solar-panel",
+    "what": "power units/s",
+    "expected": 7.2,
+    "measured": 7.2,
+    "err_pct": 2.23517e-6,
+    "pass": true,
+    "note": "lighting off, solarMultiplier 1.0"
+  },
+  {
+    "id": "pump.mechanical-pump",
+    "what": "liquid units/s",
+    "expected": 7,
+    "measured": 7,
+    "err_pct": 4.25747e-7,
+    "pass": true
+  },
+  {
+    "id": "unit.dagger.dps_vs_copper-wall-large",
+    "what": "damage/s to building",
+    "expected": 40,
+    "measured": 39.96,
+    "err_pct": 0.1,
+    "pass": true,
+    "note": "wall armor 0.0"
+  },
+  {
+    "id": "unit.nova.dps_vs_copper-wall-large",
+    "what": "damage/s to building",
+    "expected": 26,
+    "measured": 26,
+    "err_pct": 0,
+    "pass": true,
+    "note": "wall armor 0.0"
+  },
+  {
+    "id": "build.time.ripple",
+    "what": "seconds with alpha",
+    "expected": 9,
+    "measured": 9,
+    "err_pct": 0,
+    "pass": true,
+    "note": "queued at distance 4 tiles"
+  }
+]

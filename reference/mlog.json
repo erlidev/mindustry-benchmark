@@ -1,0 +1,2172 @@
+{
+  "statements":[
+    {
+      "name": "noop",
+      "category": "unknown",
+      "privileged": false,
+      "class": "InvalidStatement",
+      "example": "noop",
+      "fields":[]
+    },
+    {
+      "name": "read",
+      "category": "io",
+      "privileged": false,
+      "class": "ReadStatement",
+      "example": "read result cell1 0",
+      "fields":[
+        {
+          "name": "output",
+          "default": "result"
+        },
+        {
+          "name": "target",
+          "default": "cell1"
+        },
+        {
+          "name": "address",
+          "default": "0"
+        }
+      ],
+      "desc": "Read a number from a linked memory cell.\nCan also read from variables in other processors."
+    },
+    {
+      "name": "write",
+      "category": "io",
+      "privileged": false,
+      "class": "WriteStatement",
+      "example": "write result cell1 0",
+      "fields":[
+        {
+          "name": "input",
+          "default": "result"
+        },
+        {
+          "name": "target",
+          "default": "cell1"
+        },
+        {
+          "name": "address",
+          "default": "0"
+        }
+      ],
+      "desc": "Write a number to a linked memory cell.\nCan also write to variables in other processors."
+    },
+    {
+      "name": "draw",
+      "category": "io",
+      "privileged": false,
+      "class": "DrawStatement",
+      "example": "draw clear 0 0 0 0 0 0",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "clear",
+            "color",
+            "col",
+            "stroke",
+            "line",
+            "rect",
+            "lineRect",
+            "poly",
+            "linePoly",
+            "triangle",
+            "image",
+            "print",
+            "translate",
+            "scale",
+            "rotate",
+            "reset"
+          ]
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        },
+        {
+          "name": "p1",
+          "default": "0"
+        },
+        {
+          "name": "p2",
+          "default": "0"
+        },
+        {
+          "name": "p3",
+          "default": "0"
+        },
+        {
+          "name": "p4",
+          "default": "0"
+        }
+      ],
+      "desc": "Add an operation to the drawing buffer.\nDoes not display anything until Draw Flush is used."
+    },
+    {
+      "name": "print",
+      "category": "io",
+      "privileged": false,
+      "class": "PrintStatement",
+      "example": "print \"frog\"",
+      "fields":[
+        {
+          "name": "value",
+          "default": "\"frog\""
+        }
+      ],
+      "desc": "Add text to the print buffer.\nDoes not display anything until Print Flush is used."
+    },
+    {
+      "name": "printchar",
+      "category": "io",
+      "privileged": false,
+      "class": "PrintCharStatement",
+      "example": "printchar 65",
+      "fields":[
+        {
+          "name": "value",
+          "default": "65"
+        }
+      ],
+      "desc": "Add a UTF-16 character or content icon to the print buffer.\nDoes not display anything until Print Flush is used."
+    },
+    {
+      "name": "format",
+      "category": "io",
+      "privileged": false,
+      "class": "FormatStatement",
+      "example": "format \"frog\"",
+      "fields":[
+        {
+          "name": "value",
+          "default": "\"frog\""
+        }
+      ],
+      "desc": "Replace next placeholder in text buffer with a value.\nDoes not do anything if placeholder pattern is invalid.\nPlaceholder pattern: \"{number 0-9}\"\nExample:\nprint \"test {0}\"\nformat \"example\""
+    },
+    {
+      "name": "drawflush",
+      "category": "block",
+      "privileged": false,
+      "class": "DrawFlushStatement",
+      "example": "drawflush display1",
+      "fields":[
+        {
+          "name": "target",
+          "default": "display1"
+        }
+      ],
+      "desc": "Flush queued Draw operations to a display."
+    },
+    {
+      "name": "printflush",
+      "category": "block",
+      "privileged": false,
+      "class": "PrintFlushStatement",
+      "example": "printflush message1",
+      "fields":[
+        {
+          "name": "target",
+          "default": "message1"
+        }
+      ],
+      "desc": "Flush queued Print operations to a message block."
+    },
+    {
+      "name": "getlink",
+      "category": "block",
+      "privileged": false,
+      "class": "GetLinkStatement",
+      "example": "getlink result 0",
+      "fields":[
+        {
+          "name": "output",
+          "default": "result"
+        },
+        {
+          "name": "address",
+          "default": "0"
+        }
+      ],
+      "desc": "Get a processor link by index. Starts at 0."
+    },
+    {
+      "name": "control",
+      "category": "block",
+      "privileged": false,
+      "class": "ControlStatement",
+      "example": "control enabled block1 0 0 0 0",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "totalItems",
+            "firstItem",
+            "totalLiquids",
+            "totalPower",
+            "itemCapacity",
+            "liquidCapacity",
+            "powerCapacity",
+            "powerNetStored",
+            "powerNetCapacity",
+            "powerNetIn",
+            "powerNetOut",
+            "ammo",
+            "ammoCapacity",
+            "currentAmmoType",
+            "memoryCapacity",
+            "health",
+            "maxHealth",
+            "heat",
+            "shield",
+            "armor",
+            "efficiency",
+            "progress",
+            "timescale",
+            "rotation",
+            "x",
+            "y",
+            "velocityX",
+            "velocityY",
+            "shootX",
+            "shootY",
+            "cameraX",
+            "cameraY",
+            "cameraWidth",
+            "cameraHeight",
+            "displayWidth",
+            "displayHeight",
+            "bufferSize",
+            "operations",
+            "size",
+            "solid",
+            "dead",
+            "range",
+            "shooting",
+            "boosting",
+            "mineX",
+            "mineY",
+            "mining",
+            "buildX",
+            "buildY",
+            "pingX",
+            "pingY",
+            "pingText",
+            "building",
+            "breaking",
+            "speed",
+            "team",
+            "type",
+            "flag",
+            "flying",
+            "controlled",
+            "controller",
+            "name",
+            "payloadCount",
+            "payloadType",
+            "totalPayload",
+            "payloadCapacity",
+            "maxUnits",
+            "id",
+            "selectedBlock",
+            "selectedRotation",
+            "bulletLifetime",
+            "bulletTime",
+            "enabled",
+            "shoot",
+            "shootp",
+            "config",
+            "color"
+          ]
+        },
+        {
+          "name": "target",
+          "default": "block1"
+        },
+        {
+          "name": "p1",
+          "default": "0"
+        },
+        {
+          "name": "p2",
+          "default": "0"
+        },
+        {
+          "name": "p3",
+          "default": "0"
+        },
+        {
+          "name": "p4",
+          "default": "0"
+        }
+      ],
+      "desc": "Control a building."
+    },
+    {
+      "name": "radar",
+      "category": "block",
+      "privileged": false,
+      "class": "RadarStatement",
+      "example": "radar enemy any any distance turret1 1 result",
+      "fields":[
+        {
+          "name": "target1",
+          "options":[
+            "any",
+            "enemy",
+            "ally",
+            "player",
+            "attacker",
+            "flying",
+            "boss",
+            "ground"
+          ]
+        },
+        {
+          "name": "target2",
+          "options":[
+            "any",
+            "enemy",
+            "ally",
+            "player",
+            "attacker",
+            "flying",
+            "boss",
+            "ground"
+          ]
+        },
+        {
+          "name": "target3",
+          "options":[
+            "any",
+            "enemy",
+            "ally",
+            "player",
+            "attacker",
+            "flying",
+            "boss",
+            "ground"
+          ]
+        },
+        {
+          "name": "sort",
+          "options":[
+            "distance",
+            "health",
+            "shield",
+            "armor",
+            "maxHealth"
+          ]
+        },
+        {
+          "name": "radar",
+          "default": "turret1"
+        },
+        {
+          "name": "sortOrder",
+          "default": "1"
+        },
+        {
+          "name": "output",
+          "default": "result"
+        }
+      ],
+      "desc": "Locate units around a building with range."
+    },
+    {
+      "name": "sensor",
+      "category": "block",
+      "privileged": false,
+      "class": "SensorStatement",
+      "example": "sensor result block1 @copper",
+      "fields":[
+        {
+          "name": "to",
+          "default": "result"
+        },
+        {
+          "name": "from",
+          "default": "block1"
+        },
+        {
+          "name": "type",
+          "default": "@copper"
+        }
+      ],
+      "desc": "Get data from a building or unit."
+    },
+    {
+      "name": "set",
+      "category": "operation",
+      "privileged": false,
+      "class": "SetStatement",
+      "example": "set result 0",
+      "fields":[
+        {
+          "name": "to",
+          "default": "result"
+        },
+        {
+          "name": "from",
+          "default": "0"
+        }
+      ],
+      "desc": "Set a variable."
+    },
+    {
+      "name": "op",
+      "category": "operation",
+      "privileged": false,
+      "class": "OperationStatement",
+      "example": "op add result a b",
+      "fields":[
+        {
+          "name": "op",
+          "options":[
+            "add(+)",
+            "sub(-)",
+            "mul(*)",
+            "div(/)",
+            "idiv(//)",
+            "mod(%)",
+            "emod(%%)",
+            "pow(^)",
+            "equal(==)",
+            "notEqual(not)",
+            "land(and)",
+            "lessThan(<)",
+            "lessThanEq(<=)",
+            "greaterThan(>)",
+            "greaterThanEq(>=)",
+            "strictEqual(===)",
+            "shl(<<)",
+            "shr(>>)",
+            "ushr(>>>)",
+            "or(or)",
+            "and(b-and)",
+            "xor(xor)",
+            "not(flip)",
+            "max(max)",
+            "min(min)",
+            "angle(angle)",
+            "angleDiff(anglediff)",
+            "len(len)",
+            "noise(noise)",
+            "abs(abs)",
+            "sign(sign)",
+            "log(log)",
+            "logn(logn)",
+            "log10(log10)",
+            "floor(floor)",
+            "ceil(ceil)",
+            "round(round)",
+            "sqrt(sqrt)",
+            "rand(rand)",
+            "sin(sin)",
+            "cos(cos)",
+            "tan(tan)",
+            "asin(asin)",
+            "acos(acos)",
+            "atan(atan)"
+          ]
+        },
+        {
+          "name": "dest",
+          "default": "result"
+        },
+        {
+          "name": "a",
+          "default": "a"
+        },
+        {
+          "name": "b",
+          "default": "b"
+        }
+      ],
+      "desc": "Perform an operation on 1-2 variables."
+    },
+    {
+      "name": "select",
+      "category": "operation",
+      "privileged": false,
+      "class": "SelectStatement",
+      "example": "select result notEqual x false a b",
+      "fields":[
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "op",
+          "options":[
+            "equal(==)",
+            "notEqual(not)",
+            "lessThan(<)",
+            "lessThanEq(<=)",
+            "greaterThan(>)",
+            "greaterThanEq(>=)",
+            "strictEqual(===)",
+            "always(always)"
+          ]
+        },
+        {
+          "name": "comp0",
+          "default": "x"
+        },
+        {
+          "name": "comp1",
+          "default": "false"
+        },
+        {
+          "name": "a",
+          "default": "a"
+        },
+        {
+          "name": "b",
+          "default": "b"
+        }
+      ],
+      "desc": "Conditionally set a variable to one of two values."
+    },
+    {
+      "name": "wait",
+      "category": "control",
+      "privileged": false,
+      "class": "WaitStatement",
+      "example": "wait 0.5",
+      "fields":[
+        {
+          "name": "value",
+          "default": "0.5"
+        }
+      ],
+      "desc": "Wait a certain number of seconds."
+    },
+    {
+      "name": "stop",
+      "category": "control",
+      "privileged": false,
+      "class": "StopStatement",
+      "example": "stop",
+      "fields":[],
+      "desc": "Halt execution of this processor."
+    },
+    {
+      "name": "lookup",
+      "category": "operation",
+      "privileged": false,
+      "class": "LookupStatement",
+      "example": "lookup item result 0",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "item",
+            "block",
+            "mech_UNUSED",
+            "bullet",
+            "liquid",
+            "status",
+            "unit",
+            "weather",
+            "effect_UNUSED",
+            "sector",
+            "loadout_UNUSED",
+            "typeid_UNUSED",
+            "error",
+            "planet",
+            "ammo_UNUSED",
+            "team",
+            "unitCommand",
+            "unitStance"
+          ]
+        },
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "id",
+          "default": "0"
+        }
+      ],
+      "desc": "Look up an item/liquid/unit/block type by ID.\nTotal counts of each type can be accessed with:\n@unitCount / @itemCount / @liquidCount / @blockCount\nFor the inverse operation, sense @id of the object."
+    },
+    {
+      "name": "packcolor",
+      "category": "operation",
+      "privileged": false,
+      "class": "PackColorStatement",
+      "example": "packcolor result 1 0 0 1",
+      "fields":[
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "r",
+          "default": "1"
+        },
+        {
+          "name": "g",
+          "default": "0"
+        },
+        {
+          "name": "b",
+          "default": "0"
+        },
+        {
+          "name": "a",
+          "default": "1"
+        }
+      ],
+      "desc": "Pack [0, 1] RGBA components into a single number for drawing or rule-setting."
+    },
+    {
+      "name": "unpackcolor",
+      "category": "operation",
+      "privileged": false,
+      "class": "UnpackColorStatement",
+      "example": "unpackcolor r g b a color",
+      "fields":[
+        {
+          "name": "r",
+          "default": "r"
+        },
+        {
+          "name": "g",
+          "default": "g"
+        },
+        {
+          "name": "b",
+          "default": "b"
+        },
+        {
+          "name": "a",
+          "default": "a"
+        },
+        {
+          "name": "value",
+          "default": "color"
+        }
+      ],
+      "desc": "Unpack RGBA components from a color that was packed using Pack Color."
+    },
+    {
+      "name": "end",
+      "category": "control",
+      "privileged": false,
+      "class": "EndStatement",
+      "example": "end",
+      "fields":[],
+      "desc": "Jump to the top of the instruction stack."
+    },
+    {
+      "name": "jump",
+      "category": "control",
+      "privileged": false,
+      "class": "JumpStatement",
+      "example": "jump 0 notEqual x false",
+      "fields":[
+        {
+          "name": "destIndex",
+          "default": "0"
+        },
+        {
+          "name": "op",
+          "options":[
+            "equal(==)",
+            "notEqual(not)",
+            "lessThan(<)",
+            "lessThanEq(<=)",
+            "greaterThan(>)",
+            "greaterThanEq(>=)",
+            "strictEqual(===)",
+            "always(always)"
+          ]
+        },
+        {
+          "name": "value",
+          "default": "x"
+        },
+        {
+          "name": "compare",
+          "default": "false"
+        }
+      ],
+      "desc": "Conditionally jump to another statement."
+    },
+    {
+      "name": "ubind",
+      "category": "unit",
+      "privileged": false,
+      "class": "UnitBindStatement",
+      "example": "ubind @poly",
+      "fields":[
+        {
+          "name": "type",
+          "default": "@poly"
+        }
+      ],
+      "desc": "Bind to the next unit of a type, and store it in @unit."
+    },
+    {
+      "name": "ucontrol",
+      "category": "unit",
+      "privileged": false,
+      "class": "UnitControlStatement",
+      "example": "ucontrol move 0 0 0 0 0",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "idle",
+            "stop",
+            "move",
+            "approach",
+            "pathfind",
+            "autoPathfind",
+            "boost",
+            "target",
+            "targetp",
+            "itemDrop",
+            "itemTake",
+            "payDrop",
+            "payTake",
+            "payEnter",
+            "mine",
+            "flag",
+            "build",
+            "deconstruct",
+            "getBlock",
+            "within",
+            "unbind"
+          ]
+        },
+        {
+          "name": "p1",
+          "default": "0"
+        },
+        {
+          "name": "p2",
+          "default": "0"
+        },
+        {
+          "name": "p3",
+          "default": "0"
+        },
+        {
+          "name": "p4",
+          "default": "0"
+        },
+        {
+          "name": "p5",
+          "default": "0"
+        }
+      ],
+      "desc": "Control the currently bound unit."
+    },
+    {
+      "name": "uradar",
+      "category": "unit",
+      "privileged": false,
+      "class": "UnitRadarStatement",
+      "example": "uradar enemy any any distance 0 1 result",
+      "fields":[
+        {
+          "name": "target1",
+          "options":[
+            "any",
+            "enemy",
+            "ally",
+            "player",
+            "attacker",
+            "flying",
+            "boss",
+            "ground"
+          ]
+        },
+        {
+          "name": "target2",
+          "options":[
+            "any",
+            "enemy",
+            "ally",
+            "player",
+            "attacker",
+            "flying",
+            "boss",
+            "ground"
+          ]
+        },
+        {
+          "name": "target3",
+          "options":[
+            "any",
+            "enemy",
+            "ally",
+            "player",
+            "attacker",
+            "flying",
+            "boss",
+            "ground"
+          ]
+        },
+        {
+          "name": "sort",
+          "options":[
+            "distance",
+            "health",
+            "shield",
+            "armor",
+            "maxHealth"
+          ]
+        },
+        {
+          "name": "radar",
+          "default": "0"
+        },
+        {
+          "name": "sortOrder",
+          "default": "1"
+        },
+        {
+          "name": "output",
+          "default": "result"
+        }
+      ],
+      "desc": "Locate units around the currently bound unit."
+    },
+    {
+      "name": "ulocate",
+      "category": "unit",
+      "privileged": false,
+      "class": "UnitLocateStatement",
+      "example": "ulocate building core true @copper outx outy found building",
+      "fields":[
+        {
+          "name": "locate",
+          "options":[
+            "ore",
+            "building",
+            "spawn",
+            "damaged"
+          ]
+        },
+        {
+          "name": "flag",
+          "options":[
+            "core",
+            "storage",
+            "generator",
+            "turret",
+            "factory",
+            "repair",
+            "battery",
+            "reactor",
+            "extinguisher",
+            "drill",
+            "shield",
+            "launchPad",
+            "unitCargoUnloadPoint",
+            "unitAssembler",
+            "hasFogRadius",
+            "steamVent",
+            "blockRepair",
+            "synced"
+          ]
+        },
+        {
+          "name": "enemy",
+          "default": "true"
+        },
+        {
+          "name": "ore",
+          "default": "@copper"
+        },
+        {
+          "name": "outX",
+          "default": "outx"
+        },
+        {
+          "name": "outY",
+          "default": "outy"
+        },
+        {
+          "name": "outFound",
+          "default": "found"
+        },
+        {
+          "name": "outBuild",
+          "default": "building"
+        }
+      ],
+      "desc": "Locate a specific type of position/building anywhere on the map.\nRequires a bound unit."
+    },
+    {
+      "name": "query",
+      "category": "world",
+      "privileged": true,
+      "class": "QueryStatement",
+      "example": "query circle unit null 0 0 10 10",
+      "fields":[
+        {
+          "name": "shape",
+          "options":[
+            "circle",
+            "rect"
+          ]
+        },
+        {
+          "name": "type",
+          "options":[
+            "unit",
+            "building",
+            "bullet"
+          ]
+        },
+        {
+          "name": "team",
+          "default": "null"
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        },
+        {
+          "name": "w",
+          "default": "10"
+        },
+        {
+          "name": "h",
+          "default": "10"
+        }
+      ],
+      "desc": "Queries units/buildings in a specified area.\nResults are outputted into @queries.\nResults can be read from @queries using the Read instruction and an index.\nLength of @queries can be sensed using @size as a parameter."
+    },
+    {
+      "name": "getblock",
+      "category": "world",
+      "privileged": true,
+      "class": "GetBlockStatement",
+      "example": "getblock block result 0 0",
+      "fields":[
+        {
+          "name": "layer",
+          "options":[
+            "floor",
+            "ore",
+            "block",
+            "building"
+          ]
+        },
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        }
+      ],
+      "desc": "Get tile data at any location."
+    },
+    {
+      "name": "setblock",
+      "category": "world",
+      "privileged": true,
+      "class": "SetBlockStatement",
+      "example": "setblock block @air 0 0 @derelict 0",
+      "fields":[
+        {
+          "name": "layer",
+          "options":[
+            "floor",
+            "ore",
+            "block",
+            "building"
+          ]
+        },
+        {
+          "name": "block",
+          "default": "@air"
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        },
+        {
+          "name": "team",
+          "default": "@derelict"
+        },
+        {
+          "name": "rotation",
+          "default": "0"
+        }
+      ],
+      "desc": "Set tile data at any location."
+    },
+    {
+      "name": "spawn",
+      "category": "world",
+      "privileged": true,
+      "class": "SpawnUnitStatement",
+      "example": "spawn @dagger 10 10 90 @sharded result true",
+      "fields":[
+        {
+          "name": "type",
+          "default": "@dagger"
+        },
+        {
+          "name": "x",
+          "default": "10"
+        },
+        {
+          "name": "y",
+          "default": "10"
+        },
+        {
+          "name": "rotation",
+          "default": "90"
+        },
+        {
+          "name": "team",
+          "default": "@sharded"
+        },
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "effect",
+          "default": "true"
+        }
+      ],
+      "desc": "Spawn unit at a location."
+    },
+    {
+      "name": "bullet",
+      "category": "world",
+      "privileged": true,
+      "class": "SpawnBulletStatement",
+      "example": "bullet result @dagger 0 x y angle null null -1 1 1 -1 -1",
+      "fields":[
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "from",
+          "default": "@dagger"
+        },
+        {
+          "name": "index",
+          "default": "0"
+        },
+        {
+          "name": "x",
+          "default": "x"
+        },
+        {
+          "name": "y",
+          "default": "y"
+        },
+        {
+          "name": "rotation",
+          "default": "angle"
+        },
+        {
+          "name": "team",
+          "default": "null"
+        },
+        {
+          "name": "owner",
+          "default": "null"
+        },
+        {
+          "name": "damage",
+          "default": "-1"
+        },
+        {
+          "name": "velocityScl",
+          "default": "1"
+        },
+        {
+          "name": "lifeScl",
+          "default": "1"
+        },
+        {
+          "name": "aimX",
+          "default": "-1"
+        },
+        {
+          "name": "aimY",
+          "default": "-1"
+        }
+      ],
+      "desc": "Spawns a bullet at a location."
+    },
+    {
+      "name": "status",
+      "category": "world",
+      "privileged": true,
+      "class": "ApplyStatusStatement",
+      "example": "status false @status-wet unit 10",
+      "fields":[
+        {
+          "name": "clear",
+          "default": "false"
+        },
+        {
+          "name": "effect",
+          "default": "@status-wet"
+        },
+        {
+          "name": "unit",
+          "default": "unit"
+        },
+        {
+          "name": "duration",
+          "default": "10"
+        }
+      ],
+      "desc": "Apply or clear a status effect from a unit."
+    },
+    {
+      "name": "weathersense",
+      "category": "world",
+      "privileged": true,
+      "class": "WeatherSenseStatement",
+      "example": "weathersense result @rain",
+      "fields":[
+        {
+          "name": "to",
+          "default": "result"
+        },
+        {
+          "name": "weather",
+          "default": "@rain"
+        }
+      ],
+      "desc": "Check if a type of weather is active."
+    },
+    {
+      "name": "weatherset",
+      "category": "world",
+      "privileged": true,
+      "class": "WeatherSetStatement",
+      "example": "weatherset @rain true",
+      "fields":[
+        {
+          "name": "weather",
+          "default": "@rain"
+        },
+        {
+          "name": "state",
+          "default": "true"
+        }
+      ],
+      "desc": "Set the current state of a type of weather."
+    },
+    {
+      "name": "spawnwave",
+      "category": "world",
+      "privileged": true,
+      "class": "SpawnWaveStatement",
+      "example": "spawnwave 10 10 false",
+      "fields":[
+        {
+          "name": "x",
+          "default": "10"
+        },
+        {
+          "name": "y",
+          "default": "10"
+        },
+        {
+          "name": "natural",
+          "default": "false"
+        }
+      ],
+      "desc": "Spawn a wave."
+    },
+    {
+      "name": "setrule",
+      "category": "world",
+      "privileged": true,
+      "class": "SetRuleStatement",
+      "example": "setrule waveSpacing 10 0 0 100 100",
+      "fields":[
+        {
+          "name": "rule",
+          "options":[
+            "currentWaveTime",
+            "waveTimer",
+            "waves",
+            "wave",
+            "waveSpacing",
+            "waveSending",
+            "attackMode",
+            "enemyCoreBuildRadius",
+            "dropZoneRadius",
+            "unitCap",
+            "mapArea",
+            "lighting",
+            "canGameOver",
+            "ambientLight",
+            "unitLight",
+            "solarMultiplier",
+            "dragMultiplier",
+            "ban",
+            "unban",
+            "pauseDisabled",
+            "musicVolume",
+            "buildSpeed",
+            "unitHealth",
+            "unitBuildSpeed",
+            "unitMineSpeed",
+            "unitCost",
+            "unitDamage",
+            "blockHealth",
+            "blockDamage",
+            "rtsMinWeight",
+            "rtsMinSquad"
+          ]
+        },
+        {
+          "name": "value",
+          "default": "10"
+        },
+        {
+          "name": "p1",
+          "default": "0"
+        },
+        {
+          "name": "p2",
+          "default": "0"
+        },
+        {
+          "name": "p3",
+          "default": "100"
+        },
+        {
+          "name": "p4",
+          "default": "100"
+        }
+      ],
+      "desc": "Set a game rule."
+    },
+    {
+      "name": "message",
+      "category": "world",
+      "privileged": true,
+      "class": "FlushMessageStatement",
+      "example": "message announce 3 @wait",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "notify",
+            "announce",
+            "toast",
+            "mission"
+          ]
+        },
+        {
+          "name": "duration",
+          "default": "3"
+        },
+        {
+          "name": "outSuccess",
+          "default": "@wait"
+        }
+      ],
+      "desc": "Display a message on the screen from the text buffer.\nIf the success result variable is @wait,\nwill wait until the previous message finishes.\nOtherwise, outputs whether displaying the message succeeded."
+    },
+    {
+      "name": "cutscene",
+      "category": "world",
+      "privileged": true,
+      "class": "CutsceneStatement",
+      "example": "cutscene pan 100 100 0.06 0",
+      "fields":[
+        {
+          "name": "action",
+          "options":[
+            "active",
+            "pan",
+            "zoom",
+            "stop",
+            "shake",
+            "getHud",
+            "setHud"
+          ]
+        },
+        {
+          "name": "p1",
+          "default": "100"
+        },
+        {
+          "name": "p2",
+          "default": "100"
+        },
+        {
+          "name": "p3",
+          "default": "0.06"
+        },
+        {
+          "name": "p4",
+          "default": "0"
+        }
+      ],
+      "desc": "Manipulate the player camera."
+    },
+    {
+      "name": "effect",
+      "category": "world",
+      "privileged": true,
+      "class": "EffectStatement",
+      "example": "effect warn 0 0 2 %ffaaff ",
+      "fields":[
+        {
+          "name": "type",
+          "default": "warn"
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        },
+        {
+          "name": "sizerot",
+          "default": "2"
+        },
+        {
+          "name": "color",
+          "default": "%ffaaff"
+        },
+        {
+          "name": "data",
+          "default": ""
+        }
+      ],
+      "desc": "Create a particle effect."
+    },
+    {
+      "name": "explosion",
+      "category": "world",
+      "privileged": true,
+      "class": "ExplosionStatement",
+      "example": "explosion @crux 0 0 5 50 true true false true",
+      "fields":[
+        {
+          "name": "team",
+          "default": "@crux"
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        },
+        {
+          "name": "radius",
+          "default": "5"
+        },
+        {
+          "name": "damage",
+          "default": "50"
+        },
+        {
+          "name": "air",
+          "default": "true"
+        },
+        {
+          "name": "ground",
+          "default": "true"
+        },
+        {
+          "name": "pierce",
+          "default": "false"
+        },
+        {
+          "name": "effect",
+          "default": "true"
+        }
+      ],
+      "desc": "Create an explosion at a location."
+    },
+    {
+      "name": "setrate",
+      "category": "control",
+      "privileged": false,
+      "class": "SetRateStatement",
+      "example": "setrate 10",
+      "fields":[
+        {
+          "name": "amount",
+          "default": "10"
+        }
+      ],
+      "desc": "Set processor execution speed in instructions/tick.\nCannot surpass maximum execution speed."
+    },
+    {
+      "name": "fetch",
+      "category": "world",
+      "privileged": true,
+      "class": "FetchStatement",
+      "example": "fetch unit result @sharded 0 @conveyor",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "unit",
+            "unitCount",
+            "player",
+            "playerCount",
+            "core",
+            "coreCount",
+            "build",
+            "buildCount"
+          ]
+        },
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "team",
+          "default": "@sharded"
+        },
+        {
+          "name": "index",
+          "default": "0"
+        },
+        {
+          "name": "extra",
+          "default": "@conveyor"
+        }
+      ],
+      "desc": "Lookup units, cores, players or buildings by index.\nIndices start at 0 and end at their returned count."
+    },
+    {
+      "name": "sync",
+      "category": "world",
+      "privileged": true,
+      "class": "SyncStatement",
+      "example": "sync var",
+      "fields":[
+        {
+          "name": "variable",
+          "default": "var"
+        }
+      ],
+      "desc": "Sync a variable across the network.\nLimited to 20 times a second per variable."
+    },
+    {
+      "name": "clientdata",
+      "category": "world",
+      "privileged": true,
+      "class": "ClientDataStatement",
+      "example": "clientdata \"frog\" \"bar\" 0",
+      "fields":[
+        {
+          "name": "channel",
+          "default": "\"frog\""
+        },
+        {
+          "name": "value",
+          "default": "\"bar\""
+        },
+        {
+          "name": "reliable",
+          "default": "0"
+        }
+      ]
+    },
+    {
+      "name": "getflag",
+      "category": "world",
+      "privileged": true,
+      "class": "GetFlagStatement",
+      "example": "getflag result \"flag\"",
+      "fields":[
+        {
+          "name": "result",
+          "default": "result"
+        },
+        {
+          "name": "flag",
+          "default": "\"flag\""
+        }
+      ],
+      "desc": "Check if a global flag is set."
+    },
+    {
+      "name": "setflag",
+      "category": "world",
+      "privileged": true,
+      "class": "SetFlagStatement",
+      "example": "setflag \"flag\" true",
+      "fields":[
+        {
+          "name": "flag",
+          "default": "\"flag\""
+        },
+        {
+          "name": "value",
+          "default": "true"
+        }
+      ],
+      "desc": "Set a global flag that can be read by all processors."
+    },
+    {
+      "name": "setprop",
+      "category": "world",
+      "privileged": true,
+      "class": "SetPropStatement",
+      "example": "setprop @copper block1 0",
+      "fields":[
+        {
+          "name": "type",
+          "default": "@copper"
+        },
+        {
+          "name": "of",
+          "default": "block1"
+        },
+        {
+          "name": "value",
+          "default": "0"
+        }
+      ],
+      "desc": "Sets a property of a unit or building."
+    },
+    {
+      "name": "playsound",
+      "category": "world",
+      "privileged": true,
+      "class": "PlaySoundStatement",
+      "example": "playsound false @sfx-shoot 1 1 0 @thisx @thisy true",
+      "fields":[
+        {
+          "name": "positional",
+          "default": "false"
+        },
+        {
+          "name": "id",
+          "default": "@sfx-shoot"
+        },
+        {
+          "name": "volume",
+          "default": "1"
+        },
+        {
+          "name": "pitch",
+          "default": "1"
+        },
+        {
+          "name": "pan",
+          "default": "0"
+        },
+        {
+          "name": "x",
+          "default": "@thisx"
+        },
+        {
+          "name": "y",
+          "default": "@thisy"
+        },
+        {
+          "name": "limit",
+          "default": "true"
+        }
+      ],
+      "desc": "Plays a sound.\nVolume and pan can be a global value, or calculated based on position."
+    },
+    {
+      "name": "playmusic",
+      "category": "world",
+      "privileged": true,
+      "class": "PlayMusicStatement",
+      "example": "playmusic \"game1\" true",
+      "fields":[
+        {
+          "name": "name",
+          "default": "\"game1\""
+        },
+        {
+          "name": "interrupt",
+          "default": "true"
+        }
+      ],
+      "desc": "Plays a music track by name, e.g. \"game1\".\nIf interrupt is true, the previously playing music will be stopped.\nPlaying with null music and interrupt set to true will stop the current track.\nNote that music from data patches must be prefixed with dp-."
+    },
+    {
+      "name": "setmarker",
+      "category": "world",
+      "privileged": true,
+      "class": "SetMarkerStatement",
+      "example": "setmarker pos 0 0 0 0",
+      "fields":[
+        {
+          "name": "type",
+          "options":[
+            "remove",
+            "world",
+            "minimap",
+            "light",
+            "autoscale",
+            "pos",
+            "endPos",
+            "drawLayer",
+            "color",
+            "radius",
+            "stroke",
+            "outline",
+            "rotation",
+            "shape",
+            "arc",
+            "flushText",
+            "fontSize",
+            "textHeight",
+            "textAlign",
+            "lineAlign",
+            "labelFlags",
+            "texture",
+            "textureSize",
+            "posi",
+            "uvi",
+            "colori"
+          ]
+        },
+        {
+          "name": "id",
+          "default": "0"
+        },
+        {
+          "name": "p1",
+          "default": "0"
+        },
+        {
+          "name": "p2",
+          "default": "0"
+        },
+        {
+          "name": "p3",
+          "default": "0"
+        }
+      ],
+      "desc": "Set a property for a marker.\nThe ID used must be the same as in the Make Marker instruction.\nnull values are ignored."
+    },
+    {
+      "name": "makemarker",
+      "category": "world",
+      "privileged": true,
+      "class": "MakeMarkerStatement",
+      "example": "makemarker shape 0 0 0 true",
+      "fields":[
+        {
+          "name": "type",
+          "default": "shape"
+        },
+        {
+          "name": "id",
+          "default": "0"
+        },
+        {
+          "name": "x",
+          "default": "0"
+        },
+        {
+          "name": "y",
+          "default": "0"
+        },
+        {
+          "name": "replace",
+          "default": "true"
+        }
+      ],
+      "desc": "Create a new logic marker in the world.\nAn ID to identify this marker must be provided.\nMarkers currently limited to 20,000 per world."
+    },
+    {
+      "name": "localeprint",
+      "category": "world",
+      "privileged": true,
+      "class": "LocalePrintStatement",
+      "example": "localeprint \"name\"",
+      "fields":[
+        {
+          "name": "value",
+          "default": "\"name\""
+        }
+      ],
+      "desc": "Add map locale property value to the text buffer.\nTo set map locale bundles in map editor, check Map Info > Locale Bundles.\nIf client is a mobile device, tries to print a property ending in \".mobile\" first."
+    }
+  ],
+  "lenum":{
+    "abs": "Absolute value.",
+    "acos": "Arc cosine, in degrees.",
+    "ally": "Ally unit.",
+    "always": "Always true.",
+    "ambientlight": "Ambient light color. Used when lighting is enabled.",
+    "and": "Bitwise AND.",
+    "angle": "Angle of vector in degrees.",
+    "anglediff": "Absolute distance between two angles in degrees.",
+    "any": "Any unit.",
+    "approach": "Approach a position with a radius.",
+    "asin": "Arc sine, in degrees.",
+    "atan": "Arc tangent, in degrees.",
+    "attacker": "Unit with a weapon.",
+    "attackmode": "Determines if gamemode is attack mode.",
+    "autopathfind": "Automatically pathfinds to the nearest enemy core or drop point.\nThis is the same as standard wave enemy pathfinding.",
+    "autoscale": "Whether to scale marker corresponding to player's zoom level.",
+    "ban": "Blocks or units that cannot be placed or built.",
+    "battery": "Any battery.",
+    "blockdamage": "How much damage blocks (turrets) deal.",
+    "blockhealth": "How much health blocks start with.",
+    "boost": "Start/stop boosting.",
+    "boss": "Guardian unit.",
+    "build": "Build a structure.",
+    "building": "Building in a specific group.",
+    "buildspeed": "Multiplier for building speed.",
+    "colori": "Indexed color, used for line and quad markers with index zero being the first color.",
+    "config": "Building configuration, e.g. sorter item.",
+    "core": "Any core.",
+    "cos": "Cosine, in degrees.",
+    "currentwavetime": "Wave countdown in ticks.",
+    "damaged": "Damaged ally building.",
+    "div": "Division.\nReturns null on divide-by-zero.",
+    "dragmultiplier": "Environment drag multiplier.",
+    "dropzoneradius": "Radius around enemy wave drop zones.",
+    "emod": "True modulo, result sign comes from the divisor.",
+    "enabled": "Whether the block is enabled.",
+    "enemy": "Enemy unit.",
+    "enemycorebuildradius": "No-build zone around enemy core radius.",
+    "equal": "Equal. Coerces types.\nNon-null objects compared with numbers become 1, otherwise 0.",
+    "factory": "Buildings that transform resources.",
+    "flag": "Numeric unit flag.",
+    "flushtext": "Flush print buffer's content to marker, if applicable.\nIf fetch is set to true, tries to fetch properties from map locale bundle or game's bundle.",
+    "flying": "Flying unit.",
+    "generator": "Buildings that generate power.",
+    "getblock": "Fetch building, floor and block type at coordinates.\nUnit must be in range of the position, otherwise null is returned.",
+    "ground": "Ground unit.",
+    "idiv": "Integer division.",
+    "idle": "Don't move, but keep building/mining.\nThe default state.",
+    "itemdrop": "Drop an item.",
+    "itemtake": "Take an item from a building.",
+    "land": "Logical AND.",
+    "len": "Length of vector.",
+    "lighting": "Whether ambient lighting is enabled.",
+    "log": "Natural logarithm (ln).",
+    "log10": "Base 10 logarithm.",
+    "maparea": "Playable map area. Anything outside the area will not be interactable.",
+    "max": "Maximum of two numbers.",
+    "min": "Minimum of two numbers.",
+    "mine": "Mine at a position.",
+    "mod": "Modulo.",
+    "move": "Move to exact position.",
+    "musicvolume": "Global music volume multiplier.\nClamped to [0, 1].",
+    "noise": "2D simplex noise.",
+    "not": "Bitwise flip.",
+    "notequal": "Not equal. Coerces types.",
+    "or": "Bitwise OR.",
+    "ore": "Ore deposit.",
+    "pathfind": "Pathfind to the specified position.",
+    "paydrop": "Drop current payload.",
+    "payenter": "Enter/land on the payload block the unit is on.",
+    "paytake": "Pick up payload at current location.",
+    "player": "Unit controlled by a player.",
+    "posi": "Indexed position, used for line and quad markers with index zero being the first position.",
+    "rand": "Random decimal in range [0, value).",
+    "reactor": "Impact/Thorium reactor.",
+    "repair": "Repair points.",
+    "resupply": "Resupply points.\nOnly relevant when \"Unit Ammo\" is enabled.",
+    "rtsminsquad": "Minimum size of attack squads.",
+    "rtsminweight": "Minimum \"advantage\" needed for a squad to attack. Higher -> more cautious.",
+    "shl": "Bit-shift left.",
+    "shoot": "Shoot at a position.",
+    "shootp": "Shoot at a unit/building with velocity prediction.",
+    "shr": "Bit-shift right.",
+    "sin": "Sine, in degrees.",
+    "solarmultiplier": "Multiplies power output of solar panels.",
+    "spawn": "Enemy spawn point.\nMay be a core or a position.",
+    "sqrt": "Square root.",
+    "stop": "Stop moving/mining/building.",
+    "storage": "Storage building, e.g. Vault.",
+    "strictequal": "Strict equality. Does not coerce types.\nCan be used to check for null.",
+    "tan": "Tangent, in degrees.",
+    "target": "Shoot a position.",
+    "targetp": "Shoot a target with velocity prediction.",
+    "texture": "Texture name straight from game's texture atlas (using kebab-case naming style).\nIf printFlush is set to true, consumes text buffer content as text argument.",
+    "texturesize": "Size of texture in tiles. Zero value scales marker width to original texture's size.",
+    "turret": "Any turret.",
+    "type": "Type of building/unit.\ne.g. for any router, this will return @router.\nNot a string.",
+    "unban": "Unban a unit or block.",
+    "unbind": "Completely disable logic control.\nResume standard AI.",
+    "unitbuildspeed": "How fast unit factories build units.",
+    "unitcap": "Base unit cap. Can still be increased by blocks.",
+    "unitcost": "Multiplier of resources that units take to build.",
+    "unitdamage": "How much damage units deal.",
+    "unithealth": "How much health units start with.",
+    "ushr": "Unsigned bit-shift right.",
+    "uvi": "Texture's position ranging from zero to one, used for quad markers.",
+    "wave": "Current wave number. Can be anything in non-wave modes.",
+    "waves": "Whether waves are spawnable at all.",
+    "wavesending": "Whether the waves can be manually summoned with the play button.",
+    "wavespacing": "Time between waves in ticks.",
+    "wavetimer": "Whether the waves come automatically on a timer. If not, waves come when the play button is pressed.",
+    "within": "Check if unit is near a position.",
+    "xor": "Bitwise XOR."
+  },
+  "laccess":[
+    {
+      "name": "totalItems",
+      "kind": "number"
+    },
+    {
+      "name": "firstItem",
+      "kind": "number"
+    },
+    {
+      "name": "totalLiquids",
+      "kind": "number"
+    },
+    {
+      "name": "totalPower",
+      "kind": "number"
+    },
+    {
+      "name": "itemCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "liquidCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "powerCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "powerNetStored",
+      "kind": "number"
+    },
+    {
+      "name": "powerNetCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "powerNetIn",
+      "kind": "number"
+    },
+    {
+      "name": "powerNetOut",
+      "kind": "number"
+    },
+    {
+      "name": "ammo",
+      "kind": "number"
+    },
+    {
+      "name": "ammoCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "currentAmmoType",
+      "kind": "number"
+    },
+    {
+      "name": "memoryCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "health",
+      "kind": "number"
+    },
+    {
+      "name": "maxHealth",
+      "kind": "number"
+    },
+    {
+      "name": "heat",
+      "kind": "number"
+    },
+    {
+      "name": "shield",
+      "kind": "number"
+    },
+    {
+      "name": "armor",
+      "kind": "number"
+    },
+    {
+      "name": "efficiency",
+      "kind": "number"
+    },
+    {
+      "name": "progress",
+      "kind": "number"
+    },
+    {
+      "name": "timescale",
+      "kind": "number"
+    },
+    {
+      "name": "rotation",
+      "kind": "number"
+    },
+    {
+      "name": "x",
+      "kind": "number"
+    },
+    {
+      "name": "y",
+      "kind": "number"
+    },
+    {
+      "name": "velocityX",
+      "kind": "number"
+    },
+    {
+      "name": "velocityY",
+      "kind": "number"
+    },
+    {
+      "name": "shootX",
+      "kind": "number"
+    },
+    {
+      "name": "shootY",
+      "kind": "number"
+    },
+    {
+      "name": "cameraX",
+      "kind": "number"
+    },
+    {
+      "name": "cameraY",
+      "kind": "number"
+    },
+    {
+      "name": "cameraWidth",
+      "kind": "number"
+    },
+    {
+      "name": "cameraHeight",
+      "kind": "number"
+    },
+    {
+      "name": "displayWidth",
+      "kind": "number"
+    },
+    {
+      "name": "displayHeight",
+      "kind": "number"
+    },
+    {
+      "name": "bufferSize",
+      "kind": "number"
+    },
+    {
+      "name": "operations",
+      "kind": "number"
+    },
+    {
+      "name": "size",
+      "kind": "number"
+    },
+    {
+      "name": "solid",
+      "kind": "number"
+    },
+    {
+      "name": "dead",
+      "kind": "number"
+    },
+    {
+      "name": "range",
+      "kind": "number"
+    },
+    {
+      "name": "shooting",
+      "kind": "number"
+    },
+    {
+      "name": "boosting",
+      "kind": "number"
+    },
+    {
+      "name": "mineX",
+      "kind": "number"
+    },
+    {
+      "name": "mineY",
+      "kind": "number"
+    },
+    {
+      "name": "mining",
+      "kind": "number"
+    },
+    {
+      "name": "buildX",
+      "kind": "number"
+    },
+    {
+      "name": "buildY",
+      "kind": "number"
+    },
+    {
+      "name": "pingX",
+      "kind": "number"
+    },
+    {
+      "name": "pingY",
+      "kind": "number"
+    },
+    {
+      "name": "pingText",
+      "kind": "number"
+    },
+    {
+      "name": "building",
+      "kind": "number"
+    },
+    {
+      "name": "breaking",
+      "kind": "number"
+    },
+    {
+      "name": "speed",
+      "kind": "number"
+    },
+    {
+      "name": "team",
+      "kind": "number"
+    },
+    {
+      "name": "type",
+      "kind": "number"
+    },
+    {
+      "name": "flag",
+      "kind": "number"
+    },
+    {
+      "name": "flying",
+      "kind": "number"
+    },
+    {
+      "name": "controlled",
+      "kind": "number"
+    },
+    {
+      "name": "controller",
+      "kind": "number"
+    },
+    {
+      "name": "name",
+      "kind": "number"
+    },
+    {
+      "name": "payloadCount",
+      "kind": "number"
+    },
+    {
+      "name": "payloadType",
+      "kind": "number"
+    },
+    {
+      "name": "totalPayload",
+      "kind": "number"
+    },
+    {
+      "name": "payloadCapacity",
+      "kind": "number"
+    },
+    {
+      "name": "maxUnits",
+      "kind": "number"
+    },
+    {
+      "name": "id",
+      "kind": "number"
+    },
+    {
+      "name": "selectedBlock",
+      "kind": "number"
+    },
+    {
+      "name": "selectedRotation",
+      "kind": "number"
+    },
+    {
+      "name": "bulletLifetime",
+      "kind": "number"
+    },
+    {
+      "name": "bulletTime",
+      "kind": "number"
+    },
+    {
+      "name": "enabled",
+      "params":[
+        "to"
+      ],
+      "kind": "number"
+    },
+    {
+      "name": "shoot",
+      "params":[
+        "x",
+        "y",
+        "shoot"
+      ],
+      "kind": "number"
+    },
+    {
+      "name": "shootp",
+      "params":[
+        "unit",
+        "shoot"
+      ],
+      "kind": "object"
+    },
+    {
+      "name": "config",
+      "params":[
+        "to"
+      ],
+      "kind": "object"
+    },
+    {
+      "name": "color",
+      "params":[
+        "to"
+      ],
+      "kind": "number"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+ "reference_version": "mdb-ref-1.0",
+ "engine_version": "160.7",
+ "engine_commit": "bd654860db5a332540ab190a3e6e7d5f60b96324",
+ "engine_content_hash": "5c5e496e5c5ce29dd0726c492be7b72497106d3925e3d742ef41cb5e98fced8c",
+ "content_sha256": "6ffae9ef4db85348b0bd17d29565fd48f65f9f95548743debb6652b92bca5ecb",
+ "manual_sha256": "1d5bee058366328e5e501a9d3a143b083971938e5d26183e7e56cb173ed1e158",
+ "reference_hash": "beb5329cdd0c708fe0a64b694a69718dcf174ffa800c7b41b8c8fa92b522e5ac",
+ "files": [
+  "content.jsonl",
+  "techtree.json",
+  "hints.json",
+  "mlog.json",
+  "manual/campaign.md",
+  "manual/combat.damage.md",
+  "manual/combat.status.md",
+  "manual/combat.turrets.md",
+  "manual/construction.md",
+  "manual/erekir.md",
+  "manual/fog.md",
+  "manual/liquids.md",
+  "manual/logistics.md",
+  "manual/power.md",
+  "manual/production.md",
+  "manual/reference.md",
+  "manual/support.md",
+  "manual/units.md",
+  "manual/waves.md"
+ ],
+ "records": 721,
+ "counts": {
+  "block": 447,
+  "weather": 6,
+  "planet": 7,
+  "unit": 70,
+  "liquid": 11,
+  "sector": 95,
+  "stance": 30,
+  "item": 22,
+  "command": 10,
+  "status": 23
+ },
+ "stat_gaps": 0,
+ "verify": {
+  "cases": 31,
+  "passed": 29,
+  "documented_discrepancies": 2,
+  "failed": 0
+ }
+}

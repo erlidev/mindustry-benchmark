@@ -1,4 +1,4 @@
-"""Text served by ``api_manual`` and ``mlog_reference`` (written from the spec's Timing / Observation / Action sections)."""
+"""Text served by ``api_manual`` (written from the spec's Timing / Observation / Action sections)."""
 
 from __future__ import annotations
 
@@ -76,79 +76,3 @@ def manual(topic: str | None) -> tuple[str, str]:
         near = difflib.get_close_matches(key, TOPICS, n=2)
         raise KeyError(near)
     return key, TOPICS[key]
-
-
-# name -> (syntax, description). The 28 instructions available to normal (non-world) processors.
-MLOG: dict[str, tuple[str, str]] = {
-    "read": ("read result cell index", "Read a number from a memory cell/bank at index."),
-    "write": ("write value cell index", "Write a number to a memory cell/bank at index."),
-    "draw": (
-        "draw kind a b c d e f",
-        "Queue a display drawing op (clear, color, stroke, line, rect, ...). Headless: no effect; use print/printflush.",
-    ),
-    "print": ("print value", 'Append text/number to the print buffer: print "x=" / print x.'),
-    "printchar": ("printchar charcode", "Append one character by code to the print buffer."),
-    "format": ("format value", "Replace the next {n} placeholder in the print buffer with value."),
-    "drawflush": ("drawflush display", "Flush draw ops to a display."),
-    "printflush": ("printflush message1", "Write the print buffer to a message block and clear it."),
-    "getlink": ("getlink result index", "Get the index-th linked building (null if none)."),
-    "control": (
-        "control kind block a b c d",
-        "enabled block 0|1; shoot block x y shoot; shootp block unit shoot; config block value; color block r g b.",
-    ),
-    "radar": (
-        "radar target1 target2 target3 sort block order result",
-        "Find a unit near block: targets enemy/ally/player/attacker/flying/boss/ground; sort distance/health/shield/armor/maxHealth; order 1=nearest first.",
-    ),
-    "sensor": (
-        "sensor result block property",
-        "Read a property: sensor r duo1 @copper, @totalItems, @health, @x, @enabled, @ammo ...",
-    ),
-    "set": ("set var value", "Assign a variable: set x 5."),
-    "op": (
-        "op kind result a b",
-        "add sub mul div idiv mod pow equal notEqual land lessThan lessThanEq greaterThan greaterThanEq strictEqual shl shr or and xor not max min angle angleDiff len noise abs log log10 floor ceil sqrt rand sin cos tan asin acos atan. Example: op add i i 1.",
-    ),
-    "select": ("select result cond a b ifTrue ifFalse", "result = ifTrue if (a cond b) else ifFalse."),
-    "lookup": ("lookup block|unit|item|liquid result index", "Content by id: lookup item r 0."),
-    "packcolor": ("packcolor result r g b a", "Pack colour components (0-1) into one number."),
-    "unpackcolor": ("unpackcolor r g b a color", "Unpack a packed colour."),
-    "wait": ("wait seconds", "Pause the processor for seconds."),
-    "stop": ("stop", "Halt the processor."),
-    "end": ("end", "Jump to the start of the program."),
-    "jump": (
-        "jump label|index cond a b",
-        "Conditional jump: jump 0 always, jump 4 lessThan i 10. Labels are written as `name:` lines.",
-    ),
-    "setrate": ("setrate ipt", "Set instructions per tick (capped by the processor type)."),
-    "noop": ("noop", "Do nothing."),
-    "ubind": ("ubind type", "Bind a unit of that type (ubind @flare); @unit holds it."),
-    "ucontrol": (
-        "ucontrol kind a b c d e",
-        "idle; stop; move x y; approach x y r; pathfind x y; boost on; target x y shoot; targetp unit shoot; itemDrop to amount; itemTake from item amount; mine x y; payDrop/payTake/payEnter; build x y block rot config; getBlock x y type building floor; within x y r result; unbind.",
-    ),
-    "uradar": ("uradar target1 target2 target3 sort 0 order result", "Like radar but around the bound unit."),
-    "ulocate": (
-        "ulocate find group enemy ore outX outY found building",
-        "Locate: ulocate building core true @copper x y found b; ulocate ore core true @copper x y found b; find types: building, ore, spawn, damaged.",
-    ),
-}
-
-
-def mlog_ref(instruction: str | None) -> tuple[list[dict[str, str]], str]:
-    if instruction:
-        key = instruction.lower().strip()
-        if key not in MLOG:
-            import difflib
-
-            near = difflib.get_close_matches(key, MLOG, n=3)
-            raise KeyError(near)
-        syn, desc = MLOG[key]
-        return [{"name": key, "syntax": syn, "desc": desc}], f"{syn}\n{desc}"
-    items = [{"name": k, "syntax": s, "desc": d} for k, (s, d) in MLOG.items()]
-    text = (
-        "mlog instructions for normal processors (world-only ones like setblock/spawn are not available):\n"
-        + "\n".join(f"  {s}" for s, _ in MLOG.values())
-    )
-    text += "\nOne instruction per line, labels as `name:`; mlog_reference(instruction) explains one. Max 1000 statements."
-    return items, text
