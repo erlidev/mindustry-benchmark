@@ -5,7 +5,7 @@ Audit of 2026-11-06 (tree at commit `1b4e68e` plus this audit's fixes). Scope: e
 **deviates (approved)** (owner decision or finding recorded in `docs/STATUS.md`). "Fixed here" marks a gap this audit closed
 (tests in `tests/test_v1_audit.py` unless noted). Evidence is a path or a test; nothing here was re-measured except where stated.
 
-**Counts (section A, 154 rows):** done 130, partial 10, missing 4, deviates 1, deviates (approved) 7, n/a 2. Section B: 7 of 8 deferred features done, 1 partial (the `mlog` metric name is not reserved explicitly).
+**Counts (section A, 154 rows):** done 130, partial 10, missing 4, deviates 1, deviates (approved) 7, n/a 2. Section B: all 8 deferred features done (the `mlog` metric/mode names are now reserved explicitly). Rows closed after the audit (2026-11-06, second pass): Docker image, self-reported lane, reference-tool usage, `mlog` reservation, container pool default; the counts above predate that pass.
 
 ## Remaining work (prioritized)
 
@@ -13,15 +13,15 @@ Audit of 2026-11-06 (tree at commit `1b4e68e` plus this audit's fixes). Scope: e
 | --- | --- | --- | --- |
 | 1 | **Official-map attack scenarios** (outpost/stronghold/fortress/legion/fungal-pass) and the open fortress/legion decision (armed turrets make both reference bots score 0) | Attack is a v1 scenario family; the easy tier was calibrated against harmless turrets. Another agent owns this; not audited | in progress |
 | 2 | **Campaign reference bots** for `ch2-frozen-forest` and `serpulo-full` (idle baseline only today, so no normalization) and an agent play of `serpulo-full` | Campaign scores cannot be normalized to two baselines; the 20 h budget is untested | 2-4 days |
-| 3 | **Single Docker image** (JDK, engine jar, worker, service, MCP adapter, public pack; private pack mounted) | Spec "Packaging". `docker/Dockerfile` is only the generic harness base | 0.5-1 day (cannot be built/tested without docker on this host) |
+| 3 | ~~**Single Docker image**~~ **done** (`docker/Dockerfile`, 374 MB, `docker/smoke_test.py` passes; `docs/harness.md` "The benchmark image") | Spec "Packaging" | done |
 | 4 | **`ucontrol build` plan outcomes** reported afterwards (rejected plans fail silently in the engine) | Spec "Rules, fog and displays". Worker change, invalidates baseline fingerprints | 0.5 day + baseline regen |
 | 5 | **`wait` interrupt on sector captured** (campaign) | Spec "Core rule: conditions that always interrupt". Lost works (game over); captured only shows up in the next digest. Worker change in `StepConditions`/`Campaign.settle`, fingerprinted | 2-3 h + baseline regen |
-| 6 | **Leaderboard "self-reported" lane**: bundle import for hand-run episodes (`episode.json` `declared` is recorded now), a track/web column, verified vs self-reported split | Spec "Fairness"/"Reporting rules". Recording is done; aggregation is not | 3-4 h |
+| 6 | ~~**Leaderboard "self-reported" lane**~~ **done**: `mdb import-runs` makes self-reported bundles (`bundle.json` `lane`), `mdb leaderboard` prints verified and self-reported apart with a web column | Spec "Fairness"/"Reporting rules" | done |
 | 7 | **Campaign port gaps**: launch pads / Accelerator launch paths, derelict carry-over on a lost sector, research pooling order of the desktop UI; validation against the desktop client | Documented in STATUS; no client in this environment | 1-2 days, needs a client |
 | 8 | **Pilot runs to choose observation sizes** on 2-3 models (spec open item) and a published human play-test per scenario | Open research item; sizes are enforced by ceilings in tests, not tuned by pilots | operator time |
 | 9 | **UnitAssembler support** (payload delivery, command-position tool, active-plan readout) | Spec "Rebuild plans and unit assemblers". Assemblers exist only on Erekir, so this belongs with the Erekir campaign | with Erekir |
-| 10 | Report **reference-tool reliance per model** (spec "Logged": reports show lookup use) | Calls are logged in `transcript.jsonl`; no aggregate in `metrics.json`/leaderboard | 2 h |
-| 11 | Owner decisions: digest `notes` are truncated at 1,200 chars (spec: whole notes in every digest); default pool is 2 episodes, not CPU cores; spec checkboxes that are done (see C) | Deviations that need a yes/no | minutes |
+| 10 | ~~Report **reference-tool reliance per model**~~ **done**: `metrics.json` `efficiency.reference_calls`/`reference_by_tool`; leaderboard per model and per scenario (count, share of tool calls, mix by tool) | Spec "Logged" | done |
+| 11 | Owner decisions: digest `notes` are truncated at 1,200 chars (spec: whole notes in every digest); default pool is 2 episodes on the host (the Docker image defaults to the container's CPU cores via `MDB_MAX_EPISODES=auto`); spec checkboxes that are done (see C) | Deviations that need a yes/no | minutes |
 | 12 | Real-client checks of spectating (owner checklist in `docs/spectating.md`), cross-hardware float determinism | Cannot be done headless here | manual |
 
 ## A. Requirement table
@@ -142,7 +142,7 @@ Audit of 2026-11-06 (tree at commit `1b4e68e` plus this audit's fixes). Scope: e
 | Mechanics manual: every chapter, every section cites source lines | Game reference | done | `reference/manual/*.md`, `test_manual_has_every_spec_chapter_and_cited_sections`, `test_manual_citations_point_into_the_engine_source` | |
 | `refgen --verify` within 2% | Game reference | done | `reference/verify.md`, `build-reference.sh` | |
 | No leakage of scenarios/scoring | Game reference | done | `test_no_scenario_or_scoring_information_in_the_reference` | |
-| Reference calls logged | Game reference | partial | `transcript.jsonl` has every call | No per-model reliance aggregate (remaining work 10) |
+| Reference calls logged | Game reference | done | `transcript.jsonl` has every call; `efficiency.reference_calls`/`reference_by_tool` per episode, leaderboard aggregate per model; `test_efficiency_reports_reference_tool_usage`, `test_import_runs_makes_a_self_reported_bundle_and_the_leaderboard_separates_lanes` | Fixed here (second pass) |
 | `api_manual` topics turns, coordinates, actions, errors, costs | Game reference | done | `mdb/manual.py`, `test_api_manual_has_the_topics_the_spec_names_and_the_reserved_codes` | Fixed here: `turns`, `coordinates`, `costs` were missing |
 | 40 `hint.*` prompts shipped | Game reference | done | `reference/hints.json` | |
 
@@ -219,7 +219,7 @@ See section B. v1: one slot per episode, `ScenarioError` for more.
 | Observations filtered by team; fog deferred, whole map shown | Fairness | done | documented in `api_manual('observation')` | |
 | Knowledge tools public and identical | Fairness | done | `test_no_scenario_or_scoring_information_in_the_reference` | |
 | Models track: only MCP tools, no provider web/code tools | Fairness | done | `harness/agent.py`, `run.py` (`tools` note), `test_system_prompt_states_the_fixed_rules` | |
-| Self-run harnesses declare their web setting; results labelled self-reported | Fairness | partial | `mdb episode create --harness/--harness-version/--model/--web` -> `episode.json`/`metrics.json` `declared`; `test_episode_create_flags_record_a_self_reported_setup` | Fixed here (recording). Aggregation in the leaderboard is remaining work 6 |
+| Self-run harnesses declare their web setting; results labelled self-reported | Fairness | done | `mdb episode create --harness/--harness-version/--model/--web` -> `episode.json`/`metrics.json` `declared`; `test_episode_create_flags_record_a_self_reported_setup` | Recording fixed in the first pass; `mdb import-runs` + the leaderboard's separate self-reported lane (web column) added in the second (`test_import_runs_...`). Joining the verified lane still needs an operator re-run |
 | Verified Systems runs: Inspect Docker sandbox, egress limited, scratch per slot | Fairness | done | `docker/compose.yaml`, `gateway.py`, `mdb/inspect_tasks.py`, `test_docker_sandbox_reaches_only_the_mcp_endpoint` (opt-in) | A full `claude_code`/`codex_cli` run was not smoke-tested here (STATUS) |
 | Private scenario pack, never committed, mounted at run time | Fairness | done | `MDB_PRIVATE_SCENARIOS`, `test_private_pack_is_mounted_from_the_environment` | Rotation per revision is an operator process |
 | `untrusted_text` fields, capped at 500 chars per item | Fairness | done | `api_types.cap_untrusted`, applied to every tool result in `call_tool`; `test_every_tool_result_is_capped_even_if_a_handler_forgets` | Fixed here: only some handlers capped. Message-block text (`cfg`) and the processor print buffer are now moved to `untrusted_text` (`mark_text_config`) |
@@ -250,8 +250,8 @@ See section B. v1: one slot per episode, `ScenarioError` for more.
 | `mdb run --scenario-set core-v1 --model <id> --harness reference --seeds 5` | CLI | done | `mdb/run.py`, `test_mdb_run_with_mock_builder_then_replay` | `--harness` accepts only `reference` (others: Inspect) |
 | `mdb replay <episode>` verifies hashes and score | CLI | done | `test_replay_reference_baseline_matches_exactly_and_detects_tampering` | |
 | `mdb leaderboard <bundle...>` with 95% CIs | CLI | done | `test_summary_groups_by_scenario_and_model_with_margin_and_efficiency` | |
-| One Docker image with JDK, engine, worker, service, adapter, public pack | Packaging | missing | none (`docker/Dockerfile` is the harness base only) | Remaining work 3 |
-| Worker pool defaults to the number of CPU cores | Packaging | deviates (approved) | `mdb serve --max-episodes` default 2 | AGENTS.md "Host limits": at most 2 worker JVMs on this machine |
+| One Docker image with JDK, engine, worker, service, adapter, public pack | Packaging | done | `docker/Dockerfile` (target `service`; `harness` target = generic recipe base), `compose.service.yaml`, `compose.private.yaml`, `docker/smoke_test.py` | Pinned JDK 17.0.21 by digest; engine built from the pinned commit (`ENGINE_FROM=engine-built`) or copied from a local `engine/dist` (`engine-local`); private pack mounted, not in the image; 374 MB |
+| Worker pool defaults to the number of CPU cores | Packaging | done | image sets `MDB_MAX_EPISODES=auto` (`--max-episodes auto` = affinity/cgroup CPUs; smoke test: `--cpus 3` -> 3); `test_max_episodes_defaults_and_auto_means_cpu_cores` | Host `mdb serve` default stays 2 (AGENTS.md "Host limits") |
 | Outputs per episode (`final.msav`, metrics, episode.json...) | Outputs | done | see Logging | |
 
 ## B. Deferred features: reserved names and toggles
@@ -265,13 +265,13 @@ means the name used to be an "unknown key" error or was silently ignored.
 | Erekir campaign | `campaign.planet: erekir`, tool `travel_to_planet` | planet -> `ScenarioError` "v1 is Serpulo only"; the tool answers `not_permitted` (`tests/test_campaign.py::test_fresh_start_unlocks_and_not_unlocked`); `erekir` and `fog` manual chapters ship | done |
 | Multi-agent teams / PvP | `scenario.slots` (list), slot `role`, `tools`, `visibility`, `unfilled`; modes `pvp`; errors `not_your_turn`, `conflict`; status `still_waiting` | More than one slot -> `ScenarioError` explaining the deferral; `visibility`/`unfilled` accept only `full`/`forfeit` (fixed here); `pvp` mode loads but has no scenario; error codes and `still_waiting` documented as reserved in `api_manual` (fixed here) | done |
 | Token-clock and real-time | `timing.mode: token_clock | real_time`, `timing.ticks_per_1k_output_tokens`; operator `report_tokens` | Each is rejected with a message naming the deferred mode (fixed here); the token-count reporting path exists and feeds `efficiency.output_tokens` | done |
-| mlog-only track, logic displays | `mode`/`metric` `mlog` (none), processors in normal play; `draw` is a no-op headless | No `mlog` metric is accepted (`METRICS`); the name is not parsed, so a scenario using it gets the "not implemented" metric error listing the valid ones | partial: name not reserved explicitly |
+| mlog-only track, logic displays | `mode`/`metric` `mlog` (none), processors in normal play; `draw` is a no-op headless | No `mlog` metric is accepted (`METRICS`); the name is not parsed, so a scenario using it gets the "not implemented" metric error listing the valid ones | done: `mlog` metric and `mode: mlog` give an explained rejection (`test_deferred_features_keep_their_reserved_names_and_say_so`); a typo still lists the valid metrics |
 | Closed-book / open-book | `knowledge: closed | open_book`, `knowledge_tools: false` | Rejected with an explanation (fixed here); reference always on | done |
 | Hidden community presets | n/a | Not in the ladder or the score (STATUS m5) | done |
 | Polished spectator UI / dashboard | n/a | Server-driven menus, HUD, labels in the official client | done |
 
-The `mlog` metric name is the only reserved name not explicitly recognised; adding `"mlog"` to the "reserved" message of `METRICS`
-is a 5-minute change but changes the user-facing error of unrelated typos, so it is left for the owner.
+The `mlog` name was the only reserved name not explicitly recognised; it now has its own explained rejection (as metric and as mode)
+and every other unknown metric keeps the old error.
 
 ## C. Spec checkboxes that are now true (the owner edits the spec)
 
@@ -294,7 +294,7 @@ mirror worker and lobby. Still open: "Choose observation sizes with pilot runs o
 | `mine` (hand mining) in campaign episodes; hidden presets excluded from the ladder | STATUS 2026-11-06 milestone 5 |
 | `screenshot` tool (software compositor in a separate render JVM) | STATUS 2026-11-06 screenshot entry |
 | First-frame nondeterminism closed as "not reproducible, 0 in 130" | STATUS 1B, accepted 2026-11-05 (spec checkbox) |
-| Default concurrency 2 episodes (not CPU cores) | AGENTS.md "Host limits" |
+| Host default concurrency 2 episodes (the Docker image uses CPU cores) | AGENTS.md "Host limits" |
 
 Documented deviations with no explicit owner sign-off (listed in the table above as **deviates**): digest notes truncation;
 `link_processor` parameter names; simplified conveyor auto-bridging; `team_chat` bypassing `NetClient`; campaign port gaps

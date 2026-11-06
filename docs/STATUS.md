@@ -1,5 +1,10 @@
 # Status log (newest first)
 
+## 2026-11-06 - single Docker image, self-reported leaderboard lane, reference-tool usage, `mlog` reservation
+
+- **Image** (`docker/Dockerfile`, target `service`, 374 MB): Temurin JRE 17.0.21 (digest-pinned) + engine jar/assets + worker jar + `mdb` + reference + public pack; private pack mounted at `/private` via `MDB_PRIVATE_SCENARIOS`. Two engine stages: `engine-built` (fetch pinned commit, apply patches, build with local Arc; 46 s warm / minutes cold) and `engine-local` (`engine/dist` you built; ~30 s). `docker/smoke_test.py` passes on both: operator-API episode, MCP `get_briefing`/`server_info`/`wait`/`screenshot` (render worker), game content hash `5c5e496e5c5c...` equals the pin, private-pack scenario playable, pool = `--cpus` (2 and 3 checked). Finding: the container jar (Arc from source) is byte-different from the local jitpack-Arc jar (`jar_sha256`, `jar_content_sha256`, patched-tree `engine_commit`) but has the same game content hash. The old `docker/Dockerfile` is now target `harness`. `--max-episodes auto`/`MDB_MAX_EPISODES` (host default stays 2).
+- **Leaderboard lanes**: `bundle.json` `lane`; `mdb import-runs` turns hand-run episodes into self-reported bundles; `mdb leaderboard` prints verified and self-reported apart (web column). **Reference-tool usage**: `efficiency.reference_calls`/`reference_by_tool` in `metrics.json`; per-model and per-scenario count, share, mix by tool in the leaderboard (old episodes counted from the transcript). **`mlog`** metric and mode names have explained rejections.
+
 ## 2026-11-06 - v1 audit against the spec (`docs/v1-audit.md`)
 
 Full requirement-by-requirement table, deferred-toggle check, owner-approved deviations and a prioritized remaining-work list: `docs/v1-audit.md`. Small gaps fixed with tests in `tests/test_v1_audit.py`:

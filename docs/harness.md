@@ -168,7 +168,7 @@ uv run inspect eval mdb/inspect_tasks.py@mdb_set -T scenario_set=core-v1 -T seed
 
 ### Any other harness: container recipe (`docker/`)
 
-`docker/Dockerfile` + `docker/entrypoint.sh` give a base image whose entrypoint writes `/task/prompt.txt` (the fixed `TASK_PROMPT`,
+`docker/Dockerfile` (target `harness`: `docker build -f docker/Dockerfile --target harness -t mdb-harness-base .`) + `docker/entrypoint.sh` give a base image whose entrypoint writes `/task/prompt.txt` (the fixed `TASK_PROMPT`,
 `harness/prompt.py`) and `/task/mcp.json` (the MCP server config with the slot token) from `MDB_MCP_URL` and `MDB_SLOT_TOKEN`, then
 runs your command. `docker/compose.generic.yaml` wires it for egress limited to the MCP endpoint and the provider API: the harness
 sits on an internal network with two forwarders, `mcp-gateway` and `provider-gateway`, the latter carrying a network alias equal to the
@@ -183,6 +183,40 @@ docker compose -f docker/compose.generic.yaml up --build
 
 Self-run harnesses outside this recipe are "self-reported" rows (spec: Fairness): they join the verified leaderboard only if the
 operator re-runs them.
+
+### The benchmark image: service, worker and engine in one container (`docker/Dockerfile`)
+
+One image (spec "Packaging", ~375 MB) holds the pinned Temurin JDK 17.0.21 runtime, the v160.7 engine jar + assets, the worker jar
+(it also contains the screenshot renderer), the game API service and MCP adapter (`mdb`), the game reference and the public scenario
+pack. The private pack is **not** in the image; mount it at run time. Base images are pinned by tag and digest. The layout under `/app`
+mirrors the repository, so every default path works unchanged; the entrypoint is `python -m mdb` and the default command is
+`serve --host 0.0.0.0` (MCP `:8750`, operator API `:8751`, spectator lobby `:6567` with `--spectate`).
+
+The engine comes from one of two build stages (`--build-arg ENGINE_FROM=...`):
+
+```bash
+# 1. default, engine-built: fetch Mindustry at the pinned commit, apply engine/patches, build the server jar inside the build
+#    (network, ~5-10 min cold, ~2 GB RAM). The jar is built with Arc from source (MDB_LOCAL_ARC=1), so its jar_sha256 differs from a
+#    build that resolved Arc from jitpack; what must match is the game content hash, which the smoke test checks against the pin.
+docker build -f docker/Dockerfile -t mdb .
+# 2. engine-local: copy the engine/dist you built with engine/scripts/build-engine.sh (no network, ~30 s)
+docker build -f docker/Dockerfile --build-arg ENGINE_FROM=engine-local -t mdb .
+
+uv run python docker/smoke_test.py --image mdb --cpus 2     # start it, create episodes (public + a mounted private pack), MCP get_briefing /
+                                                            # server_info / wait / screenshot, check the content hash against the pin
+docker run --rm -p 127.0.0.1:8750:8750 -p 127.0.0.1:8751:8751 -v mdb-runs:/app/runs \
+    -v /path/to/private-pack:/private:ro -e MDB_PRIVATE_SCENARIOS=/private -e MDB_OPERATOR_TOKEN=... mdb
+docker compose -f docker/compose.service.yaml [-f docker/compose.private.yaml] up --build     # the same with volumes, limits and no capabilities
+docker exec <container> python -m mdb episode create --scenario survival/ground-zero-15 --seed 3   # operator CLI inside the container
+```
+
+The worker pool defaults to the CPU cores available in the container (`docker run --cpus N` is honoured; `MDB_MAX_EPISODES=<n>`
+overrides). The host default of `mdb serve` stays at 2 episodes. `--max-episodes auto` selects the container behaviour on any host.
+Budget about 200 MB of RAM per worker JVM (heap capped at 1 GB, `MDB_WORKER_JVM_ARGS`). Without a token the operator token is
+generated in the `runs` volume (`/app/runs/.operator_token`); the operator API has no TLS, so publish it on localhost only. For the
+Systems track point the Inspect sandbox gateway at the container (`MDB_TARGET_HOST`/`MDB_TARGET_PORT`, see above). Only
+`docker/Dockerfile` defines images; `compose.yaml` (Inspect sandbox) and `compose.generic.yaml` (harness recipe) reuse its targets or
+plain Python images.
 
 ## Local CLI play-tests
 
