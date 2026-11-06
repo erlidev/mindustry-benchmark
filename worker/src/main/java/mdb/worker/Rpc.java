@@ -40,6 +40,13 @@ public class Rpc{
         return methods.orderedKeys();
     }
 
+    /** Calls a registered method in-process (same thread, no JSON-RPC framing); used by the spectator mirror. */
+    public Jval call(String method, Jval params) throws Exception{
+        Handler h = methods.get(method);
+        if(h == null) throw new RpcException(RpcException.METHOD_NOT_FOUND, "method_not_found", "unknown method '" + method + "'");
+        return h.handle(new Params(params));
+    }
+
     public void requestStop(){
         stop = true;
     }

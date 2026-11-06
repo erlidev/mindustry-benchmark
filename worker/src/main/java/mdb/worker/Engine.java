@@ -54,6 +54,8 @@ public class Engine{
     public long seed;
     /** Run once before every tick of {@link #step} (gameplay: drives player movement). */
     public Runnable beforeTick;
+    /** Network provider installed at boot: the stub (no sockets) by default; the spectator mirror/lobby use the real ArcNetProvider. */
+    public static java.util.function.Supplier<Net.NetProvider> netProvider = StubNetProvider::new;
 
     private Throwable bootFailure;
 
@@ -68,7 +70,7 @@ public class Engine{
         loadEngineInfo();
         Locale.setDefault(Locale.ENGLISH);
         Vars.platform = new Platform(){};
-        Vars.net = new Net(new StubNetProvider());
+        Vars.net = new Net(netProvider.get());
         Time.setDeltaProvider(() -> 1f);
 
         app = new StepApplication(new ApplicationListener(){
