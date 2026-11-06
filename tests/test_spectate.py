@@ -521,7 +521,13 @@ def test_lobby_round_trip_switching_episodes_and_controls_keep_the_client_connec
     runs = episode_dir.parent
     port = _lobby_port()
     cmd = lobby_command(
-        runs, port=port, public_host="127.0.0.1", mirror_speed=1, idle_exit=3, mirror_xmx="512m", lobby_xmx="384m"
+        runs,
+        port=port,
+        public_host="127.0.0.1",
+        mirror_speed=1,
+        idle_exit=3,
+        mirror_xmx="512m",
+        lobby_xmx="384m",
     )
     lobby = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=open(tmp_path / "lobby.log", "w"), text=True)  # noqa: SIM115
     try:
@@ -553,7 +559,9 @@ def test_lobby_round_trip_switching_episodes_and_controls_keep_the_client_connec
         "Benchmark spectator lobby",
         "Ground Zero",
     ]
-    assert r["worlds"][1]["tick"] < 600  # a finished episode opens at its start (it is already running when the world is sent)
+    assert (
+        r["worlds"][1]["tick"] < 600
+    )  # a finished episode opens at its start (it is already running when the world is sent)
     assert 0 < r["worlds"][2]["tick"] < 56977  # 50%
     # the mirror is shared: coming back (within its idle time) finds the same timeline, wherever it is now
     assert r["worlds"][4]["tick"] >= r["worlds"][2]["tick"] or r["worlds"][4]["tick"] < 600
