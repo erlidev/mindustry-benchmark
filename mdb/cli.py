@@ -461,13 +461,16 @@ def main(argv: list[str] | None = None) -> int:
     cp = sub.add_parser("campaign", help="campaign tools: publish a checkpoint, re-dump the sector presets")
     csub = cp.add_subparsers(dest="campaign_cmd", required=True)
     cc = csub.add_parser(
-        "checkpoint", help="publish the data directory of a finished campaign episode as scenarios/checkpoints/<name>"
+        "checkpoint",
+        help="publish the data directory of a finished campaign episode as scenarios/checkpoints/<name>",
     )
     cc.add_argument("episode", help="episode id (under --runs) or a run directory")
     cc.add_argument("name", help="checkpoint name, e.g. ch1-done")
     cc.add_argument("--description", default="")
     cc.add_argument("--out-root", help="checkpoint root (default scenarios/checkpoints)")
-    csub.add_parser("presets", help="World.loadSector on every Serpulo preset -> reference/campaign_presets.json")
+    csub.add_parser(
+        "presets", help="World.loadSector on every Serpulo preset -> reference/campaign_presets.json"
+    )
     cp.set_defaults(fn=lambda a: __import__("mdb.campaign", fromlist=["cmd_campaign"]).cmd_campaign(a))
 
     lb = sub.add_parser(
