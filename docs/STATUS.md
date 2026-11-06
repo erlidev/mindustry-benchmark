@@ -1,5 +1,34 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 4 (part): reference harness, `mdb run`, `mdb replay`, `mdb leaderboard`, Inspect runner
+
+Owner guide: `docs/harness.md`. Code: `harness/` (prompt, context policy, adapters, `models.yaml`), `mdb/run.py`, `mdb/replay.py`,
+`mdb/leaderboard.py`, `mdb/inspect_tasks.py`, `docker/`. Tests: `tests/test_harness.py`, `test_provider_http.py`, `test_leaderboard.py`,
+`test_inspect_tasks.py`, `test_run_replay.py` (the last needs the worker).
+
+- **Reference harness**: official `mcp` SDK client with default negotiation (works with the pinned 2025-06-18 endpoint; uses nothing newer).
+  One fixed system prompt (sha256 recorded), the spec's context policy (briefing + last 8 turns in full + older turns as own calls only; the
+  digest and notes ride on the latest `wait` result, so the harness spends none of the agent's tool calls), no provider tools. Adapters:
+  Anthropic Messages (streaming, adaptive thinking + effort from the config, auto cache), OpenAI Responses (stateless, encrypted reasoning
+  replayed within a turn), generic OpenAI-compatible chat completions; plus a scripted mock provider. The adapters were checked against a
+  fake HTTP server (real SDK request bodies, SSE parsing, 429/529/400 classes); **no real provider was called** (no keys here, no local
+  LLM server running). Retries with backoff never touch budgets; per-turn output tokens are posted to the new operator route
+  `POST /episodes/<id>/tokens` -> `runs/<id>/tokens.jsonl`, `metrics.json` `efficiency.output_tokens` / `input_tokens`.
+- **Scenario field** `timing.max_output_tokens_per_turn` (default 16,384): per-response output cap used by the harness (a hint, not a game rule).
+- **Replay** is exact. `actions.jsonl` rows now also carry `apply_tick`, `steps` (tick chunks) and `submitted` (the full list given to the
+  engine when it differs from the applied one); `episode.json` carries `initial_state_hash`. Measured: idle run (4 turns, 21 checks) and
+  reference baseline (135 turns, 13 keyframe hashes + final hash + score, 296/296 checks, 2.8 s) match exactly; an older log without `steps`
+  also matches (the tick chunking does not matter); a log with actions removed mismatches. Mock-builder harness runs replay exactly too.
+  **Finding:** replaying from `initial.msav` (`--from-initial-save`) does *not* reproduce: hashes match until about the first wave spawn
+  (keyframes 10 and 20 match, 30 differs), so a restored tick-0 save is missing some engine state that a fresh load has (probably wave or
+  spawner state). Exact replay therefore re-loads the map with the seed. Not investigated further.
+- **Inspect**: each scenario is a task (`mdb_scenario`, `mdb_set`); `claude_code` and `codex_cli` via `inspect_swe` with the slot's MCP
+  server and no built-in tools; the reference harness also runs as a solver. `docker/compose.yaml` is the sandbox: internal network
+  and a single forwarder to the MCP port; verified from inside (MCP reachable, 1.1.1.1 / example.com / host ports blocked), directly and
+  through Inspect's docker provider. A real `claude_code` run was not tried (needs credentials and the CLI download).
+- Dependencies: `anthropic`, `openai` are core; `inspect-ai`, `inspect-swe` are the `inspect` extra.
+- Seen, not mine: `tests/test_worker_gameplay.py` has 7 failures (`debug_kill_player ... method_not_found`) with the current worker jar.
+
 ## 2026-11-05 - MCP protocol standardized: pinned 2025-06-18 by default, newer revisions behind `--mcp-protocol latest`
 
 **Owner decision:** the MCP connection must not be a variable between harnesses. Default = every client gets exactly **MCP 2025-06-18** over

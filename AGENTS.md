@@ -23,12 +23,14 @@ are not implemented; the worker rejects `fog: true`.
 | `engine/patches/` | Determinism/headless patches applied to the engine source, plus the apply tool |
 | `worker/` | Java engine worker (one JVM per episode, JSON-RPC over stdio) |
 | `mdb/` | Python package: game API service, MCP adapter (`/mcp/v1`), operator CLI `mdb`, scenarios, scoring |
-| `harness/` | Reference harness (later milestone) |
+| `harness/` | Reference harness: fixed prompt, context policy, provider adapters, `models.yaml` (docs/harness.md) |
+| `docker/` | Inspect sandbox (egress-limited) and generic harness container recipe |
 | `scenarios/` | Scenario YAML files (`<family>/<name>.yaml`) |
 | `tests/` | Python tests (pytest); Java tests live under `worker/` |
 | `third_party/` | Gitignored. Mindustry clone at the pinned commit |
 | `.tools/` | Gitignored. Local JDK 17 (no system-wide installs) |
 | `runs/` | Gitignored. Episode outputs (transcripts, action logs, snapshots) |
+| `results/` | Gitignored. Results bundles written by `mdb run` |
 
 ## Pinned versions (never change without the owner)
 
@@ -107,7 +109,12 @@ uv run mdb episode create --scenario survival/ground-zero-15 --seed 3   # on a r
 uv run mdb episode list | status <id> | abort <id> | export <id>
 uv run mdb baseline idle|reference --seeds 0,1,2   # scripted bots through the real MCP endpoint (docs/playtest.md)
 uv run pytest tests/test_service_unit.py tests/test_mcp_integration.py tests/test_context_size.py tests/test_baselines.py   # service tests
+uv run mdb run --scenario-set core-v1 --model mock-idle --seeds 2   # reference harness over a scenario set -> results/<bundle>/ (real models: docs/harness.md)
+uv run mdb replay <episode>                 # re-simulate from actions.jsonl in a fresh worker; exit 0 only on an exact hash + score match
+uv run mdb leaderboard results/<bundle>...  # means, 95% bootstrap CIs, superhuman margin, efficiency (markdown; --format json)
+uv sync --extra inspect && uv run inspect eval mdb/inspect_tasks.py@mdb_set -T agent=claude_code --model anthropic/<model>   # Systems track in Docker (docs/harness.md)
+uv run pytest tests/test_harness.py tests/test_provider_http.py tests/test_leaderboard.py tests/test_inspect_tasks.py tests/test_run_replay.py   # harness/run/replay tests (last needs the worker; MDB_DOCKER_TESTS=1 adds the sandbox smoke test)
 ```
 
 Worker protocol, process model and error codes: `docs/worker-rpc.md`. Python client: `mdb/worker_client.py`.
-How to play-test an episode from Claude Code: `docs/playtest.md`. Run logs: `runs/<episode>/` (transcript, actions, metrics, snapshots).
+How to play-test an episode from Claude Code: `docs/playtest.md`. Running models, harnesses, replays, leaderboards: `docs/harness.md`. Run logs: `runs/<episode>/` (transcript, actions, metrics, snapshots).
