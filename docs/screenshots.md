@@ -18,7 +18,7 @@ Example images (reference bot's neighbourhood on Ground Zero, built with `debug_
 - **Read-only, no game time.** Counts as an ordinary read call (call budgets, `max_tool_calls`); never advances the game, never changes it.
 - **Coordinates are tiles, like every other tool**: `x` = left tile, `y` = bottom tile, `w`,`h` tiles (default 32, max 64). **+y is up**: the top
   image row is the highest y, as in the game and in `observe_region`. Rulers with tile numbers run along the left and bottom edges; `grid=N` draws a
-  line through the centre of every tile whose x or y is a multiple of N. The text result gives the exact mapping:
+  line through the centre of every tile whose x or y is a multiple of N. The result (text and `structuredContent` `read`, because some clients such as Claude Code show only the structured part) gives the exact mapping:
   `tile x = x0 + floor((px - 28) / scale)`, `tile y = y0 + h - 1 - floor(py / scale)` (28 px = width of the left ruler).
 - `scale` is pixels per tile: 8, 16 (default) or 32. The longest plot side is capped at 1280 px (so 64 tiles at scale 8 or 16, 40 at 32), which keeps
   the image below the size vision models downscale and context-cheap. Regions outside the map are clipped (the text says so). `x`/`y` default to the area around your builder.

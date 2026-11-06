@@ -1,5 +1,62 @@
 # Status log (newest first)
 
+## 2026-11-06 - `screenshot` tool: the real game's look, rendered off to the side
+
+**What**: `screenshot(x, y, w, h, scale?, highlight?, grid?)` returns a PNG of a tile rectangle (real sprites, rotations, belt items, units, ore, floors, shadows, team colours, build plans,
+map-edge darkness) plus a legend, with tile rulers and optional grid; highlights outline blocks/units/ore/enemies/spawns/ground path/plans/`"x,y"`. Read-only, no game time, counts as a read call.
+Reference: `docs/screenshots.md`; RPC `render` and `slot_plans` in `docs/worker-rpc.md`; examples `docs/img/screenshot-base.png`, `docs/img/screenshot-overview.png`.
+Code: `worker/.../mdb/worker/render/` (new), `mdb/screenshot.py`, `Episode._t_screenshot`, `mdb/tools.py`, `tests/test_screenshot.py` (4 tests, ~6 s).
+
+**Renderer choice (and why)**. Options: (1) the official client headless (Arc's v160.7 backend is SDL3, no LWJGL) over EGL/Mesa or Xvfb in a container: needs SDL3 natives + a GL driver + the whole client
+(1 GB+ heap, driver-dependent pixels, no Xvfb on this host); (2) EGL pbuffer bindings written by hand for Arc's `GL20`: ~150 calls of FFI just to push sprites; (3) **chosen: a software compositor over the game's own draw code.**
+The packed atlas is installed as `Core.atlas` with GL-less page textures, `content.load()` binds all regions as the client does, the real `Renderer`/`BlockRenderer` objects are built over a no-op GL (block code reads
+`renderer.blocks.cracks`, `fluidFrames`, shader uniforms), and an Arc `Batch` subclass (`SoftBatch`) sorts by z like `SpriteBatch` and rasterises quads (bilinear from box-filtered mips) into an int array.
+`SceneRenderer` follows `Renderer.draw`: floor layers, shadow map, static walls, `Block.drawBase`/`drawBaseCached`, cracks, `Groups.draw` entities, plans, darkness. Pure JVM: no GPU, display or driver, so the same snapshot gives the same pixels anywhere,
+and the renderer is a library over any loaded world, so spectating can reuse it (lobby thumbnails, replay contact sheets). Not drawn: shader effects (water/slag animation, shields, build beams, bloom, lighting), weather, particles; bullets
+(not in a save). Compared with the client by eye on Ground Zero (snow/ice floors, copper ore, core, duos, drills, belts with items, daggers/flares/maces): same look; no draw errors on the scenarios tried.
+
+**Never affects the live game**: the live worker only does `snapshot` (read-only `SaveIO` write, what keyframes use) and `slot_plans` (read-only); the render JVM (`mdb.worker.Main --render`, `-Xmx600m`) restores the copy and draws.
+The live state hash is identical before and after screenshots (asserted in `tests/test_screenshot.py`, and in my dev runs over many calls). The render JVM starts lazily on the first screenshot, is closed by `Episode._abort_worker`, and is reused for the episode;
+if the live hash is unchanged since the last screenshot the restore is skipped.
+
+**Measured** (this machine, other agents running; render JVM `-XX:+UseSerialGC -Xmx600m`):
+
+| Case | Result |
+| --- | --- |
+| first screenshot (JVM boot + atlas + content load + first draw) | 1.4-1.6 s |
+| default 32x32 @16 (540x526 px), state changed since last shot (snapshot ~4-18 ms + restore ~10-15 ms + draw ~20-80 ms) | 45-120 ms wall |
+| 64x64 @16 (1052x1038 px, 450 KB PNG), state changed | ~115 ms |
+| 64x64 @8 with 4 highlights + grid | ~35-130 ms |
+| 40x40 @32 (1308x1308), same state | ~120 ms |
+| render JVM RSS | 310-330 MB after the first shot, ~390 MB after large ones (live worker ~200 MB) |
+| PNG size | 76 KB (32x32 @16) to 450 KB (64x64 @16) |
+| context cost (width x height / 750) | ~380 tokens default; ~390 for 64x64 @8; ~1,450 for 64x64 @16; tool description + schema +~220 tokens in `tools/list` |
+
+**Fixed along the way**: `WorkerClient._read_stdout` read the unbuffered pipe one byte at a time (`readline` on a raw FileIO): a 650 KB screenshot reply took ~300 ms; now buffered (shared fix, also speeds snapshots).
+Findings: headless content is created before `CacheLayer.init()`, so every block has `cacheLayer == null` (the render worker assigns the layers its constructors would have); `WaveSpawner`'s spawn list is not rebuilt by a snapshot restore (spawns are read from the overlays);
+Claude Code shows only `structuredContent` for tools with an output schema, so the result carries the pixel-to-tile mapping (`read`) there too.
+
+**Play-tests** (`survival/ground-zero-15`, seed 3, MCP tools only).
+- Claude Sonnet 5.5, medium, `--autocompact 400000` (one run, screenshot available, not hinted): won 15/15, 97 turns, 0.43 USD. It called `screenshot` twice unprompted; the first time it spotted that the top tile of a belt pointed up instead of into the core
+  and fixed it with `rotate` ("The right-hand conveyor's top tile points up instead of into the core"), the second used `highlight: ["enemies"]`. It used the image correctly (coordinates, orientation) and never misread the mapping.
+- Codex, GPT-6 Luna, high effort (`mdb play codex`), same scenario and seed, with vs without the tool (`-c 'mcp_servers.mindustry.disabled_tools=["screenshot"]'` for the control; one run each, so noise dominates):
+
+  | | with `screenshot` | without |
+  | --- | --- | --- |
+  | waves survived (raw / normalized) | 6 / 0.357 | 5 / 0.286 |
+  | actions attempted / rejected | 90 / 10 (11%) | 44 / 11 (25%) |
+  | tool calls, turns | 248, 61 | 61, 9 |
+  | `screenshot` calls | 1 (tick 0, 28x32 area, highlight `ore` rejected as unknown) | 0 |
+  | built | 8 duos, 5 conveyors, 1 drill, 27 copper walls | 11 duos, 6 drills, 5 copper walls |
+
+  Verdict: **no measurable help for Luna**. It looked once at tick 0 (one image, then never again) and ignored it; both runs died around waves 7-8 from the same cause (ammo logistics and too few turrets), with belts that jam at turns
+  (the with-run's copper belt "jams at a turn"). A screenshot would have shown that, but the model used `inspect` (54-65 calls) and `list_units` for layout instead. The run with the tool played 7x more turns, which accounts for its small edge. To learn whether images
+  help a weak model at all, a briefing nudge ("look at a screenshot after building belts") or a harder layout scenario would be needed; Luna's use of the tool is the limiting factor, not the image quality.
+- Two earlier Luna attempts were killed by an external SIGTERM on the service (not by the tool).
+
+**Open**: `tests/test_mcp_protocol.py::test_tool_list_size_ceiling` is at 5,364 tokens (ceiling 5,000); the tool list was already ~5,140 before this tool (other agents' additions), this adds ~220. Fog (v1 off) must be applied in the render worker when it is built. Highlight `ore` as a generic word is rejected
+(use the item name); a model tried it. Water/shield shader effects are skipped.
+
 ## 2026-11-05 - Codex local MCP approval fix
 
 A local `codex exec` play-test stopped before `get_briefing`: the game tools required approval,
