@@ -297,6 +297,7 @@ public class Mirror{
                         runToTurn = (int)EpisodeLog.num(j, "turn", 0);
                         paused = false;
                     }
+                    case "dump" -> dumpBuildings(EpisodeLog.str(j, "file", "/dev/null"));
                     case "quit" -> {
                         quit = true;
                         quitReason = "quit command";
@@ -306,6 +307,54 @@ public class Mirror{
             }catch(Throwable t){
                 Log.warn("bad mirror command @: @", c, t.getMessage());
             }
+        }
+    }
+
+    /** Diagnostics (stdin {"cmd":"dump","file":F}): one line per building and per unit with every primitive field, for diffing two mirrors (see docs/spectating.md, keyframe drift). */
+    void dumpBuildings(String file){
+        try(PrintWriter w = new PrintWriter(new File(file), "UTF-8")){
+            Seq<mindustry.gen.Building> bs = new Seq<>();
+            for(var b : Groups.build) bs.add(b);
+            bs.sort((a, b) -> Integer.compare(a.pos(), b.pos()));
+            for(var b : bs){
+                StringBuilder sb = new StringBuilder();
+                sb.append(b.tileX()).append(',').append(b.tileY()).append(' ').append(b.block.name).append(" hp=").append(b.health);
+                if(b.items != null) sb.append(" items=").append(b.items.toString());
+                Class<?> c = b.getClass();
+                while(c != null && c != Object.class){
+                    for(var f : c.getDeclaredFields()){
+                        if(java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                        Class<?> t = f.getType();
+                        if(!(t == int.class || t == float.class || t == boolean.class || t == long.class || t == short.class || t == byte.class)) continue;
+                        try{
+                            f.setAccessible(true);
+                            sb.append(' ').append(f.getName()).append('=').append(f.get(b));
+                        }catch(Throwable ignored){}
+                    }
+                    c = c.getSuperclass();
+                }
+                w.println(sb);
+            }
+            for(var u : Groups.unit){
+                StringBuilder sb = new StringBuilder();
+                sb.append("U ").append(u.type.name).append(" id=").append(u.id).append(" team=").append(u.team.name);
+                sb.append(" ctrl=").append(u.controller().getClass().getSimpleName());
+                if(u.plans != null) for(var pl : u.plans) sb.append(" plan(").append(pl.x).append(',').append(pl.y).append(',').append(pl.block == null ? "-" : pl.block.name).append(',').append(pl.progress).append(',').append(pl.initialized).append(',').append(pl.stuck).append(')');
+                Object[] objs = {u, u.controller()};
+                for(Object o : objs){
+                    for(Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()){
+                        for(var f : c.getDeclaredFields()){
+                            if(java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                            Class<?> t = f.getType();
+                            if(!(t == int.class || t == float.class || t == boolean.class || t == long.class || t == short.class || t == byte.class)) continue;
+                            try{ f.setAccessible(true); sb.append(' ').append(f.getName()).append('=').append(f.get(o)); }catch(Throwable ignored){}
+                        }
+                    }
+                }
+                w.println(sb);
+            }
+        }catch(Exception e){
+            Log.warn("dump failed: @", e);
         }
     }
 
@@ -756,11 +805,14 @@ public class Mirror{
         sendWorld(specs);
         lastSeekNanos = System.nanoTime() - t0;
         double ms = lastSeekNanos / 1e6;
-        String hash = StateHash.compute().total;
+        StateHash.Result hr = StateHash.compute();
+        String hash = hr.total;
+        Jval hparts = Jval.newObject();
+        for(var e : hr.parts) hparts.put(e.key, e.value.length() > 12 ? e.value.substring(0, 12) : e.value);
         seekLog.add(Jx.obj("target_tick", target, "method", method, "from_tick", startTick, "from_turn", startTurn, "landed_tick", tick,
             "landed_turn", turnsDone, "ff_ticks", ffTicks, "ms", ms, "exact", landedExact, "hash", hash,
             "keyframes_checked", keyframesChecked - checks0, "keyframes_ok", keyframesOk - ok0, "who", req.who, "error", err,
-            "keyframe_turn", k != null && method.equals("keyframe") ? (Object)k.turn : null, "keyframe_hash_exact", kfExact));
+            "keyframe_turn", k != null && method.equals("keyframe") ? (Object)k.turn : null, "keyframe_hash_exact", kfExact, "parts", hparts));
         if(seekLog.size > 60) seekLog.remove(0);
         Log.info("seek to tick @ via @: landed at tick @ turn @ in @ ms (exact @)", target, method, tick, turnsDone, (long)ms, landedExact);
         writeStatus(true);

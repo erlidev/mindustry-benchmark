@@ -138,8 +138,17 @@ The mirror is an ordinary server; the stock client does what it does in any mult
 
 - Every keyframe is written with `keyframes/turn-N.extras.json` (generator states, entity id counter, update id, internal time). A reload
   restores them, so the reloaded world hashes **exactly** like the live keyframe (`keyframe_hash_exact` in `seeks[]`, `hash_exact` in `resync_log[]`; tested by
-  `test_keyframe_seek_is_a_hash_exact_but_approximate_branch`). It is still a branch point (see the table). An exact mirror needs no reloads at all
-  (0 of 39 checks mismatched in the first measurements; all seeks above are exact). Logs from before the extras files existed still reload, inexactly.
+  `test_keyframe_seek_is_a_hash_exact_but_approximate_branch`). What follows is a branch that drifts. Measured (ground-zero reference episode, restore keyframe turn 40, compare with
+  the exact timeline tick by tick; `{"cmd":"dump"}` writes every building and unit field of a mirror for diffing): the first hash part to differ is `building_items`/`teams` **1 tick** after the
+  restore (core copper off by two items), `buildings`/`tiles` after 5, `units` after ~600, `bullets` after ~3000. Field-level diff of what the save + extras still omit:
+  1. **Which buildings are awake.** `Groups.build` holds only updating buildings; idle ones (empty conveyors, ...) are removed by `Building.sleep()`. After a load all are awake (97 vs 78 in that world).
+  2. **The update order of `Groups.build`** (`index__build`): history-dependent (a woken building is appended, a removed one is swapped with the last), so the loaded order differs and items move in a different order.
+  3. **Transient building fields:** conveyor item positions `xs/ys` (the save quantises them to bytes) and `minitem/mid/clogHeat`, router `time`, the dump rotation `cdump`, drill `timeDrilled`, turret `shootWarmup/warmupHold`, `timer` intervals.
+  4. **Units:** the agents' units are created again on restore (new entity ids, plans re-queued, `ConstructBuild.progress` and the construction cost taken from the core differ), enemy AI state (targets, retarget timers), bullets in flight, `BlockIndexer` list orders, flow-field caches, `Time.run` tasks.
+  Items 1-3 are fixable: an experiment capturing every primitive/array field of every building by reflection plus the `Groups.build` order and the awake set (42 kB of extras per keyframe instead of 0.4 kB for 110 buildings) made all buildings
+  field-identical after the restore (including update order). The world still diverged on the next tick because of item 4 (the builder's construction progress, then every enemy unit's AI), and exact continuation needs all of 4, so it was not merged:
+  it would add size and a reflection dependency on engine internals for no exact result. Therefore **seeks do not depend on keyframes**: they re-simulate from the nearest exact source, the current exact timeline or tick 0 (a whole 57,000-tick episode in 0.3-0.5 s), and
+  load a keyframe only past `--seek-budget`. Hash-mismatch recovery and the budget fallback remain branches; the status flags them.
 - The mirror follows the live game at `speed` x real time, so with the model thinking it usually waits, but over a long episode it can fall far behind a
   fast live game. *Jump to live* fast-forwards the exact timeline (about 60,000 ticks/s on a ground-zero sized world, so a 15-minute catch-up takes about 1 s;
   a heavy world with hundreds of units is far slower and falls back to a keyframe once the estimate exceeds `--seek-budget`).
