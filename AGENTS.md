@@ -114,6 +114,8 @@ uv run pytest tests/test_reference.py       # reference coverage, manual citatio
 uv run pytest tests/test_service_unit.py tests/test_mcp_integration.py tests/test_context_size.py tests/test_baselines.py   # service tests
 uv run mdb run --scenario-set core-v1 --model mock-idle --seeds 2   # reference harness over a scenario set -> results/<bundle>/ (real models: docs/harness.md)
 uv run mdb replay <episode>                 # re-simulate from actions.jsonl in a fresh worker; exit 0 only on an exact hash + score match
+uv run mdb spectate                         # spectator lobby on :6567 (docs/spectating.md); watch live/finished episodes with the official v160.7 client
+uv run pytest tests/test_spectate.py        # mirror, lobby and headless-client integration tests (~1 min)
 uv run mdb leaderboard results/<bundle>...  # means, 95% bootstrap CIs, superhuman margin, efficiency (markdown; --format json)
 uv sync --extra inspect && uv run inspect eval mdb/inspect_tasks.py@mdb_set -T agent=claude_code --model anthropic/<model>   # Systems track in Docker (docs/harness.md)
 uv run pytest tests/test_harness.py tests/test_provider_http.py tests/test_leaderboard.py tests/test_inspect_tasks.py tests/test_run_replay.py   # harness/run/replay tests (last needs the worker; MDB_DOCKER_TESTS=1 adds the sandbox smoke test)

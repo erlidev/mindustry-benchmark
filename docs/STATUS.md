@@ -1,5 +1,43 @@
 # Status log (newest first)
 
+## 2026-11-05 - milestone 4 (part): live spectating v1
+
+**Done** (reference: `docs/spectating.md`; tests: `tests/test_spectate.py`, 6 tests, ~1 min, real engine). `mdb spectate` runs a lobby JVM (LAN discovery, episode menu, `Call.connect` redirect);
+it starts one mirror JVM per watched episode (replays `actions.jsonl` as the live service appends it, paced at 1x/2x/4x, waits when caught up, compares every keyframe hash, reloads the live
+keyframe on a mismatch or on *Jump to live*, stops 30 s after the last spectator left). Both host the engine's real `ArcNetProvider`; spectators are core-less team 200, an action filter rejects everything they
+send, chat reaches only spectators, and the in-game UI is server-driven (replay-controls menu, `/speed /pause /live /follow`, HUD text, world labels on pending plans and command targets, follow camera).
+Code is in the new package `worker/.../spectate/`; shared files touched: `Engine.netProvider` (2 lines) and `Rpc.call`, `mdb/cli.py` (`spectate` subcommand).
+`SpectateClient` is a headless v160.7 `NetClient` (stub UI via an unconstructed `UI` subclass) that does what a person does; the integration test goes
+LAN discovery (port 6567, found at the host's LAN address as `160 / official`) -> lobby menu -> pick -> redirect -> mirror world -> hash.
+
+**Measured** (reference bot, `survival/ground-zero-15`, seeds 0-2: 135-138 turns, ~57,000 ticks, 13 keyframes each; this machine, `-Xmx512m`):
+
+| Case | Result |
+| --- | --- |
+| Mirror at full speed, no spectator | 39,000-43,000 ticks/s (650-715x real time): a whole episode in 1.3-1.5 s of simulation |
+| same, one spectator connected (HUD, labels, camera, snapshots) | 31,500-39,300 ticks/s (530-655x) |
+| Keyframe hash checks | **13/13 match on all 3 seeds, 0 re-syncs**; final state hash equals the live final hash; initial hash matches |
+| Mirror at 1x with a spectator | 60.1 ticks/s, 0.046 core (CPU), RSS 200-245 MB; lobby RSS 190 MB (`-Xmx384m`) |
+| Streaming (log appended turn by turn) | mirror waits when caught up, all keyframes still match |
+| Injected hash mismatch at turn 40 | reload of the live keyframe takes 20-48 ms; the replay continues |
+| Client world vs mirror at join (tick 0, 65, 364, 3856) | tile floor/overlay/block/team, buildings, building items, liquids, power, teams, units: identical sections |
+| Spectator connected during 30 turns, spamming actions | `rejected_actions` > 0 and keyframes 10/20/30 still match (a spectator changes nothing) |
+
+**Findings**
+
+- **Re-sync frequency.** An exact mirror needs none (0 of 39 checks across 3 seeds). After one forced reload it never matches again, because the keyframe save omits bullets/AI state and `keyframes/turn-N.msav` has no snapshot extras:
+  it then re-syncs at every following keyframe (10 reloads in the rest of the episode, 20-48 ms each) and ends a few ticks off the live end. Writing the extras next to each keyframe would narrow that, not remove it.
+- **Joining shifts entity ids.** `Player.create()` takes the next id from `EntityGroup.lastId`, and ids are in the state hash, so one spectator connecting would have changed every later unit id and failed the next keyframe.
+  `SpectatorNet` wraps the `ConnectPacket` handler to draw spectator ids from `1<<29` and restore the counter.
+- **Client packet replay.** After a world stream the client replays packets queued while loading (block/state snapshots from later ticks) inside `finishConnecting`; the test client hashes the world between `loadWorld` and `finishConnecting`
+  to compare with what the server serialised.
+- **PlayerManager.prepareServer** (agent slots) switches off entity/block snapshots and anti-spam for in-process players; the mirror re-enables them after adding the agents and re-installs the team assigner after every `add_player`.
+- **LAN discovery de-duplicates by IP** (`ArcNetProvider.discoverServers`), so only the lobby answers it; a mirror's discovery handler is disabled. `Call.createMarker` is `called = Loc.server` (it writes the mirror's own `state.markers`), so markers are drawn as labels.
+- `mdb baseline reference` plays a whole episode in ~3 s, so a growing log is simulated in tests by a feeder thread; a real live episode with a model waits much longer between turns, which is the case the "waiting" state exists for.
+
+**Open / for the owner.** The headless client cannot judge how the stock UI looks: the manual checklist is in `docs/spectating.md` (join list, menu, redirect, camera, HUD, labels, shared controls, two clients, leaving, wrong build, a really live episode).
+Not done: keyframe extras for better reloads, `mdb serve --spectate` (run `mdb serve` and `mdb spectate` side by side), seeking backwards, a richer `Call.menuBuilder` panel, command-target labels are untested (the reference bot never commands units).
+
 ## 2026-11-05 - milestone 3: game reference (refgen, manual, knowledge tools)
 
 **Done.** `reference/` (checked in; regenerate with `engine/scripts/build-reference.sh`, ~10 s): `content.jsonl` (721 records), `techtree.json`, `hints.json` (40 `hint.*` prompts),
