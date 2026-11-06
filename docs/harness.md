@@ -158,3 +158,9 @@ docker compose -f docker/compose.generic.yaml up --build
 
 Self-run harnesses outside this recipe are "self-reported" rows (spec: Fairness): they join the verified leaderboard only if the
 operator re-runs them.
+
+## Local CLI play-tests
+
+Codex, Pi, and OpenCode can play an existing episode with `mdb play <agent> --model <id>`.
+Pass client settings after `--`. See [the play-test guide](playtest.md#codex-pi-and-opencode) for setup, examples, and limits.
+These runs are self-reported and do not use the verified Inspect sandbox.

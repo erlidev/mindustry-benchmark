@@ -1,4 +1,4 @@
-# Play-testing an episode with Claude Code
+# Play-testing an episode with CLI agents
 
 This is how the owner plays (or lets an agent play) a Mindustry benchmark episode over MCP. Everything runs on one machine;
 each episode is one worker JVM (about 200 MB resident, `-Xmx512m`). Two episodes at a time is the default cap.
@@ -69,6 +69,43 @@ For clients that only speak stdio: `mdb mcp-stdio --url <MCP URL> --token <slot 
 A dropped connection can reconnect with the same token and resume (the endpoint is stateless; all state is keyed by the token).
 When an episode is over the token still answers `episode_status`, `get_briefing` and `notes_read`; every other tool returns
 `episode_finished`.
+
+## Codex, Pi, and OpenCode
+
+Use `mdb play` to connect a local CLI agent to an existing episode. Install the client and sign in to its model provider first.
+For Pi, use a version with native MCP support (`pi mcp --help` must work). Older versions need an upgrade.
+
+```bash
+# Use the slot token printed by episode create. Do not use the operator token.
+export MDB_SLOT_TOKEN='<slot token>'
+uv run mdb play codex --model '<model-id>' -- -c 'model_reasoning_effort="medium"' --json
+uv run mdb play pi --model '<provider/model-id>' -- --thinking medium --mode json
+uv run mdb play opencode --model '<provider/model-id>' -- --variant medium --format json
+```
+
+Run one command per episode. Each command runs without an interactive prompt and returns the client's exit code.
+Use `--url http://HOST:PORT/mcp/v1` before `--` for a different service address. `--token` can replace the environment variable.
+Omit `--model` to use the client's default model. Put all other client settings after `--`; these flags go directly to the client.
+Use the client's help to check the flags and reasoning levels that your installed version and model support.
+You can save the command in a shell script to keep the same settings for later runs.
+
+The launcher uses the same task prompt as the Inspect Systems track. It creates temporary connection files in a separate
+working directory and removes them when the client exits. It keeps the client's normal user configuration and provider login.
+It passes the slot token through the environment and removes `MDB_OPERATOR_TOKEN` from the child environment.
+It does not change the episode or end it when the client stops. Check the result with `mdb episode status <id>`;
+use `mdb episode abort <id>` if the agent stopped before the episode ended.
+
+Codex runs with a read-only sandbox and web search disabled. Pi exposes the game tools directly and disables built-in tools.
+OpenCode denies tools by default and permits `mindustry_*`. User configuration, plugins, or flags can change client behaviour.
+These are local, self-reported play-tests, as specified in `docs/spec.md:853`. They do not use the verified Inspect sandbox.
+Record the client version, model, and settings with any result you share. The launcher does not create an `mdb run` result bundle
+or report model token use. The existing Inspect `codex_cli` adapter remains available for sandbox runs; Pi and OpenCode use
+this local launcher.
+
+Configuration references: [Codex MCP](https://developers.openai.com/codex/mcp/),
+[Pi MCP](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/mcp.md),
+[Pi CLI](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/cli.md),
+[OpenCode MCP](https://opencode.ai/docs/mcp-servers/), and [OpenCode CLI](https://opencode.ai/docs/cli/).
 
 ## 3. What the agent sees
 

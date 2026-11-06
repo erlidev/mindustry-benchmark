@@ -1,5 +1,19 @@
 # Status log (newest first)
 
+## 2026-11-05 - local Codex, Pi, and OpenCode play support
+
+Added `mdb play <codex|pi|opencode>` for an existing episode. The command accepts a model ID,
+service URL, and slot token. Client flags after `--` set reasoning and other client options.
+It uses the fixed Systems-track task prompt, temporary connection files, and the client's provider login.
+These runs are self-reported (spec:853), with no new scoring or engine behaviour.
+Usage and limits are in `docs/playtest.md`; `docs/harness.md` links to the guide.
+Pi requires native MCP support; the installed Pi CLI is older and needs an upgrade.
+
+Validation: 19 tests passed (`tests/test_agents.py`, `tests/test_harness.py`); Ruff checks passed.
+The launcher tests check client configuration, arguments, token forwarding, exit status, and cleanup.
+No paid model session or end-to-end client play-test was run. The CLI and MCP options were checked
+against the client documentation linked in the play-test guide.
+
 ## 2026-11-05 - milestone 4 (part): public scenario pack, scoring for all v1 modes, baselines, private-pack mount
 
 Owner guide: `docs/scenarios.md`. Code: `mdb/scoring.py`, `mdb/scenario.py`, `mdb/refbots.py`, `mdb/refplan.py`, `mdb/baselines.py` (`mdb baseline generate`), worker

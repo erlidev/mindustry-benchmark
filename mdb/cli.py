@@ -71,6 +71,7 @@ def print_episode_created(d: dict[str, Any]) -> None:
         print(f"  slot token  {s['token']}")
         print("  Claude Code:")
         print(f"    {s['claude_mcp_add']}")
+        print("  Other agents: mdb play <codex|pi|opencode> --model <id> (see docs/playtest.md)")
         print(f"  stdio shim:  mdb mcp-stdio --url {s['mcp_url']} --token {s['token']}")
 
 
@@ -386,6 +387,20 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--out")
     e.set_defaults(fn=cmd_episode)
 
+    from mdb.agents import AGENTS, cmd_play
+
+    play = sub.add_parser(
+        "play",
+        help="play an existing episode with Codex, Pi, or OpenCode",
+        epilog="Pass client settings after --, for example: mdb play pi --model provider/model -- --thinking medium",
+    )
+    play.add_argument("agent", choices=AGENTS)
+    play.add_argument("--url", default=f"http://127.0.0.1:{DEFAULT_PORT}/mcp/v1")
+    play.add_argument("--token", help="episode slot token (default: $MDB_SLOT_TOKEN)")
+    play.add_argument("--model", help="client model ID; omit to use the client default")
+    play.set_defaults(agent_args=[])
+    play.set_defaults(fn=cmd_play)
+
     m = sub.add_parser("mcp-stdio", help="stdio MCP shim forwarding to the HTTP endpoint")
     m.add_argument("--url", required=True)
     m.add_argument("--token")
@@ -456,7 +471,18 @@ def main(argv: list[str] | None = None) -> int:
         fn=lambda a: __import__("mdb.leaderboard", fromlist=["cmd_leaderboard"]).cmd_leaderboard(a)
     )
 
-    args = p.parse_args(argv)
+    import sys
+
+    raw = list(sys.argv[1:] if argv is None else argv)
+    extra = []
+    if "--" in raw:
+        split = raw.index("--")
+        raw, extra = raw[:split], raw[split + 1 :]
+    args = p.parse_args(raw)
+    if extra:
+        if args.cmd != "play":
+            p.error("client flags after -- are supported only by mdb play")
+        args.agent_args = extra
     return args.fn(args)
 
 
