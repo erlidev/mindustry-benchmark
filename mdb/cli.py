@@ -519,6 +519,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     cp.set_defaults(fn=lambda a: __import__("mdb.campaign", fromlist=["cmd_campaign"]).cmd_campaign(a))
 
+    ir = sub.add_parser(
+        "import-runs",
+        help="turn hand-run episode directories (runs/<id>) into self-reported results bundles for `mdb leaderboard`",
+    )
+    ir.add_argument("runs", nargs="+", help="runs/<episode> directories of finished episodes")
+    ir.add_argument("--results", default="results", help="results directory (default ./results)")
+    ir.add_argument("--name", help="bundle name (default self_reported_<model>_<harness>_<time>)")
+    ir.add_argument("--model", help="declare/override the model (for episodes created without --model)")
+    ir.add_argument("--harness", help="declare/override the harness name")
+    ir.add_argument("--harness-version", help="declare/override the harness version")
+    ir.add_argument("--web", help="declare/override the web setting, e.g. off|on")
+    ir.set_defaults(
+        fn=lambda a: __import__("mdb.importruns", fromlist=["cmd_import_runs"]).cmd_import_runs(a)
+    )
     lb = sub.add_parser(
         "leaderboard", help="aggregate results bundles: means, 95%% bootstrap CIs, margins, efficiency"
     )

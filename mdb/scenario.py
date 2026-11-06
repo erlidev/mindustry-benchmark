@@ -202,6 +202,11 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         if not isinstance(data.get(req), str) or not data[req]:
             raise ScenarioError(f"scenario: '{req}' is required (string)")
     mode = data.get("mode", "survival")
+    if mode == "mlog":
+        raise ScenarioError(
+            "scenario.mode: 'mlog' is reserved for the mlog-only track (deferred); "
+            f"use one of {', '.join(MODES)} (processors work in any mode)"
+        )
     if mode not in MODES:
         raise ScenarioError(f"scenario.mode: '{mode}' is not one of {', '.join(MODES)}")
     rules = data.get("rules") or {}
@@ -329,6 +334,11 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         {"metric", "target", "items", "window_minutes", "idle_baseline", "reference"},
     )
     metric = sc.get("metric", "waves_survived")
+    if metric == "mlog":
+        raise ScenarioError(
+            "scenario.scoring.metric: 'mlog' (fraction of hidden test cases a program passes) is reserved for the "
+            f"mlog-only track (deferred); use one of {', '.join(METRICS)}"
+        )
     if metric not in METRICS:
         raise ScenarioError(
             f"scenario.scoring.metric: '{metric}' is not implemented; use one of {', '.join(METRICS)}"

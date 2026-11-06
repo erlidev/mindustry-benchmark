@@ -278,6 +278,7 @@ async def run_bundle(
     meta = {
         "bundle": name,
         "created_at": time.time(),
+        "lane": "verified",  # operator-run reference harness (hand-run episodes are imported as "self_reported")
         "scenario_set": sset.id,
         "scenarios": [e.scenario for e in sset.entries],
         "model": model_id,

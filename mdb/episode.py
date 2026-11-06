@@ -104,6 +104,9 @@ class Slot:
     turn_calls: int = 0  # read+write calls since the last wait (free tools excluded)
     turn_action_calls: int = 0  # action calls that queued something since the last wait
     total_calls: int = 0
+    tool_counts: dict[str, int] = field(
+        default_factory=dict
+    )  # calls per tool name (reference-tool usage report)
     turn_started: float = 0.0
     deadline_hit: bool = False
     mcp_versions: list[str] = field(
@@ -287,6 +290,15 @@ class Episode:
             },
         )
 
+    def _reference_usage(self) -> dict[str, Any]:
+        """Game-reference tool calls (lookup, read_manual, search_reference, ...): spec "Logged": reports show lookup use."""
+        by_tool: dict[str, int] = {}
+        for sl in self.slots:
+            for name, n in sl.tool_counts.items():
+                if name in reference.TOOL_NAMES:
+                    by_tool[name] = by_tool.get(name, 0) + n
+        return {"reference_calls": sum(by_tool.values()), "reference_by_tool": dict(sorted(by_tool.items()))}
+
     def _budgets(self) -> dict[str, Any]:
         t = self.t
         return {
@@ -405,6 +417,7 @@ class Episode:
                     budget="calls_per_turn",
                 )
         slot.total_calls += 1
+        slot.tool_counts[name] = slot.tool_counts.get(name, 0) + 1
         if not tool.free:
             slot.turn_calls += 1
         handler = getattr(self, f"_t_{name}", None)
@@ -1371,6 +1384,7 @@ class Episode:
         efficiency = {
             "turns": self.turns_done,
             "tool_calls": sum(x.total_calls for x in self.slots),
+            **self._reference_usage(),
             "game_ticks": self.tick,
             "actions_attempted": attempted,
             "actions_applied": sum(x.applied for x in self.slots),

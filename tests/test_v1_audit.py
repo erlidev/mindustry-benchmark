@@ -33,6 +33,8 @@ BASE = {"id": "x", "map": "serpulo/groundZero"}
         ({"knowledge_tools": False}, "closed-book"),
         ({"timing": {"mode": "token_clock"}}, "token-clock"),
         ({"timing": {"mode": "real_time"}}, "real-time"),
+        ({"scoring": {"metric": "mlog"}}, "mlog-only track"),
+        ({"mode": "mlog"}, "mlog-only track"),
         ({"timing": {"mode": "turbo"}}, "reserved: token_clock, real_time"),
         ({"timing": {"ticks_per_1k_output_tokens": 60}}, "token_clock"),
         ({"slots": [{"team": "sharded"}, {"team": "crux"}]}, "multi-agent"),
@@ -350,3 +352,15 @@ def test_the_example_scenario_of_the_spec_parses_verbatim():
     assert sc.rules["bannedBlocks"] == ["lancer"] and sc.rules["fog"] is False
     assert sc.slots[0].team == "sharded" and sc.slots[0].tools == "default"
     assert sc.timing.max_ticks == 108000 and sc.timing.max_turns == 400 and sc.scoring.target == 15
+
+
+def test_efficiency_reports_reference_tool_usage(make):
+    ep = make()
+    call(ep, "get_briefing")
+    ep.call_tool(ep.slots[0], "lookup", {"name": "duo"})
+    ep.call_tool(ep.slots[0], "lookup", {"name": "hail"})
+    call(ep, "read_manual", section="power.graphs")
+    ep.abort()
+    eff = ep.result["efficiency"]
+    assert eff["reference_by_tool"] == {"lookup": 2, "read_manual": 1} and eff["reference_calls"] == 3
+    assert eff["tool_calls"] >= 4

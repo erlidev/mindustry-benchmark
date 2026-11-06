@@ -73,7 +73,7 @@ A **scenario set** is `scenarios/sets/<name>.yaml`: `id`, `title`, `scenarios:` 
 
 ```
 results/<bundle>/
-  bundle.json        set, model, seeds, harness record (name/version, system-prompt sha256, context policy, model + reasoning), mdb git revision
+  bundle.json        lane (verified | self_reported), set, model, seeds, harness record (name/version, system-prompt sha256, context policy, model + reasoning), mdb git revision
   episodes.jsonl     one row per episode: scenario, seed, episode id, run_dir, finish_reason, score, outcome, efficiency, harness stop/retries
   episodes/<id>/     metrics.json (copy) and `run` -> runs/<id>/ (transcript, actions, keyframes, harness.jsonl, tokens.jsonl)
   summary.md         the leaderboard of this bundle alone
@@ -110,6 +110,30 @@ Per (scenario, model, harness+version): n seeds, mean normalized score with a 95
 seed), mean raw score, **superhuman margin** (mean of the unclamped excess above the reference: `max(0, (raw-idle)/(ref-idle) - 1)`),
 and the efficiency means: turns, tool calls, game ticks, output tokens, invalid-action rate, actions per game minute, wall seconds.
 An overall table averages scenario means per model. Infrastructure failures (`provider_error`, harness crash) are excluded and counted.
+
+**Lanes (spec "Fairness", "Reporting rules").** Output has two sections, never averaged together: **Verified** (bundles the operator
+ran: `mdb run`, `bundle.json` `lane: verified`) and **Self-reported** (hand-run episodes with a declared model, harness, version and
+web setting; `lane: self_reported`). Each section has its own overall table; self-reported rows add a Web column. Rows carry
+`lane` and `web` in `--format json`. Bundles from before lanes existed are verified unless they carry a `declared` block.
+
+**Self-reported lane.** Create hand-run episodes with the declaration, then import the finished run directories:
+
+```bash
+uv run mdb episode create --scenario survival/ground-zero-15 --seed 3 --model gpt-x --harness codex --harness-version 0.9 --web off
+# ... the agent plays ...
+uv run mdb import-runs runs/<episode> [runs/<episode2> ...] [--results results] [--name N]   # -> results/self_reported_<model>_<harness>_<time>/
+uv run mdb leaderboard results/<verified-bundle> results/<self-reported-bundle>
+```
+
+`import-runs` writes one bundle per declared model + harness + version + web setting (`bundle.json` `lane`, `declared`) with the same
+`episodes.jsonl` rows as `mdb run`; episodes without a declaration are refused unless you pass `--model/--harness/--harness-version/--web`.
+Episodes the operator ran through Inspect (`runner: inspect`) import as `verified`. Self-reported rows join the verified lane only by
+an operator re-run (`mdb audit` replays any of them).
+
+**Reference-tool usage.** Every episode's `metrics.json` `efficiency` has `reference_calls` and `reference_by_tool` (calls to
+`lookup`, `read_manual`, `search_reference`, `compare`, ... : the game-reference tools; the tool list is `reference.TOOL_NAMES`).
+The leaderboard prints, per model and per scenario, reference calls per episode, their share of all tool calls (pooled) and the mix by
+tool; `--format json` adds `per_episode_reference` per row. Episodes from before this was recorded are counted from `transcript.jsonl`.
 
 ## 4. Systems track: Inspect runner (`mdb/inspect_tasks.py`)
 
