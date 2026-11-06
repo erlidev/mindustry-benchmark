@@ -337,3 +337,16 @@ def test_rebuild_plans_can_be_listed_and_cleared(make):
     call(ep, "wait", max_ticks=30)
     assert [a["type"] for a in w.applied] == ["cancel_plans", "clear_team_plans"]
     assert call(ep, "cancel_plans").data["queued"] == 1  # without ghosts only the builder's queue
+
+
+def test_the_example_scenario_of_the_spec_parses_verbatim():
+    import yaml
+
+    spec = Path(__file__).resolve().parent.parent / "docs" / "spec.md"
+    text = spec.read_text()
+    block = text.split("```yaml\n", 1)[1].split("```", 1)[0]
+    sc = parse_scenario(yaml.safe_load(block))
+    assert sc.id == "survival/ground-zero-15" and sc.map == "groundZero" and sc.mode == "survival"
+    assert sc.rules["bannedBlocks"] == ["lancer"] and sc.rules["fog"] is False
+    assert sc.slots[0].team == "sharded" and sc.slots[0].tools == "default"
+    assert sc.timing.max_ticks == 108000 and sc.timing.max_turns == 400 and sc.scoring.target == 15
