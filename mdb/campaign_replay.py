@@ -118,7 +118,7 @@ def replay_campaign(
             check("final tick", mo.get("tick"), outcome["tick"])
             check("final state hash", mo.get("final_state_hash"), outcome["final_state_hash"])
             check("final campaign", mo.get("campaign"), cs)
-            for k in ("raw", "normalized", "tie_breaks", "components"):
+            for k in ("passed", "raw", "tie_breaks", "components"):
                 check(f"score.{k}", metrics["score"].get(k), score.get(k))
     finally:
         if own:

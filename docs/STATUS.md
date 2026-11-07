@@ -1,5 +1,37 @@
 # Status log (newest first)
 
+## 2026-11-06 - pass/fail scoring (owner decision), `wait` stops on sector capture/loss, `ucontrol build` rejections reported
+
+**Owner decision.** "We don't need absolute scores, just whether it can actually pass a level or not, and maybe the number of tool calls it needs to pass the level." The spec's idle/reference
+normalization (`(x - idle) / (ref - idle)`, superhuman margin) is replaced; recorded as an owner-approved deviation in `docs/v1-audit.md` (D). Reference bots for `ch2-frozen-forest` and `serpulo-full` were shelved (nothing half-finished is committed).
+
+**Scoring.** Every scenario has a pass condition (`mdb/scoring.py::is_passed`, `docs/scenarios.md` "Scenario files"): survival = the target wave with a core alive; attack = all enemy cores destroyed; `item_rate`/`power_rate` = `scoring.target`
+reached over a full averaging window (checked after every `wait`; reaching it ends the episode, `finish_reason: passed`); campaign = every `campaign.ladder` sector captured (ends the episode). `metrics.json` has top-level `passed`, `tool_calls_to_pass`,
+`turns_to_pass`, `ticks_to_pass` (null on failure; counters at the end of the passing `wait`) and, for campaigns, `milestones` (one `{sector, tool_calls, turns, ticks}` per capture; the list is the result of `serpulo-full`). `score.raw`, `tie_breaks`
+and campaign `components` remain as secondary diagnostics. The briefing's objective and `api_manual('scoring')` state the pass condition and that the effort is reported; `get_status`/`episode_status` show PASSED / not passed yet; the harness task prompt says
+"pass or fail". Lab targets are now pass thresholds (`lab/power-grid` 900 -> 850: its reference bot reaches ~897 but not 900; graphite 120 and silicon 90 are the structural caps and the reference passes them exactly).
+`mdb leaderboard`: pass rate per scenario/model with a 95% Wilson interval, median tool calls / turns / ticks to pass, mean raw, the existing efficiency columns, lanes, a campaign milestones table; overall pools episodes. Rows from older bundles
+are derived (survival, attack) or count as not passed. Inspect scorer value = 1.0 / 0.0 with the effort in metadata. `mdb replay` compares `passed`, `raw`, `tie_breaks` (+ `components`).
+**Baselines** (`baselines.json`) no longer feed anything: `mdb baseline generate` records per bot the pass flags, tool calls to pass and raw diagnostics, with fingerprints kept as informational; the sanity check in `tests/test_scenarios.py` is idle fails / reference passes.
+`Scoring.idle_baseline` / `reference` are gone from the dataclass (the YAML keys are still accepted and ignored for older private packs).
+
+**Worker (sim-adjacent, fingerprints change).** `wait` always ends on `sector_captured` / `sector_lost` in campaign episodes (`Campaign.captureSerial/lossSerial`, events `sector_captured` / `sector_lost`; `StepConditions`); a processor's rejected `ucontrol build`
+is reported as event `ucontrol_build_rejected {block, x, y, reason}` with reason `banned` / `not_unlocked` / `invalid_placement`, once per plan per step (`EventLog.watchLogicBuilders`: the engine drops the plan inside the tick the processor adds it, so
+the plan of each logic-controlled builder that got a command this tick is checked afterwards). Tests: `test_ucontrol_build_rejections_are_reported`, `..._of_a_banned_block_is_reported`, `test_wait_stops_when_a_sector_is_captured`, `test_capturing_the_target_sector_passes_and_ends_the_episode`.
+Test-only: `debug_capture {in: ticks}` captures inside a later step.
+
+**TODO (left open when the owner's usage ran out).** (1) Luna (Codex GPT-6 high) play-test of `campaign/ch2-frozen-forest` was not run; the chapter's pass (objective chain, then 15 waves) has never been played end to end. (2) Reference bots for ch2 / serpulo-full are shelved
+(owner); no run-time estimate for `serpulo-full` exists beyond the idle bot (4.32M ticks in about 30 s wall). (3) `survival/frozen-forest-15` is not passed by its reference bot (13/15). (4) Lab pass thresholds (`target`) were kept at the old "good result" numbers except power-grid; retune if too hard/easy. (5) Worker jar in `worker/build/libs` must be rebuilt
+(`cd worker && ./gradlew --offline build`) to include the sector-capture/ucontrol changes; the suite above ran on a jar built from this tree.
+
+**Finding (ch2).** Frozen Forest's wave timer is held by a world processor (`getflag "done"` -> `setrule waveTimer`): it stays off until the objective chain finishes (coal produced, graphite press, 5 graphite, combustion generator, power flag, power node,
+battery, arc built; the last objective sets flag `done`). An idle or router-chain-only run therefore never sees a wave (the survival reference bot idles to the turn limit). The briefing now says so. The chain needs graphite-press (2400 cu + 900 lead of research),
+combustion-generator, power-node, battery and arc: the pooled groundZero base (about 135 copper and 94 lead per minute after the launch) pays for it in roughly 25 game minutes. Not yet played end to end by a bot or model through the pass.
+
+**Baselines regenerated** (`mdb baseline generate`, seeds 0,1,2, worker built from this tree): idle fails everywhere (pass rate 0 on all 13 scenarios); the reference bot passes lab (4), survival ground-zero-15 / craters-12 / stained-mountains-10, `attack/fungal-pass` (about 1,500 tool calls) and
+`campaign/ch1-ground-zero` (passes at the capture, 1,007 tool calls; raw 0.75 because launch and tech no longer happen after the episode ends) on every seed; `survival/frozen-forest-15` is not passed by its reference bot (13 of 15 waves on every seed; listed in `REFERENCE_DOES_NOT_PASS`). `ch2` and `serpulo-full` have idle baselines only. Replay of the ch1 bot and of
+lab/graphite-chain, attack/fungal-pass and stained-mountains-10 reference runs is EXACT in the suite.
+
 ## 2026-11-06 - single Docker image, self-reported leaderboard lane, reference-tool usage, `mlog` reservation
 
 - **Image** (`docker/Dockerfile`, target `service`, 374 MB): Temurin JRE 17.0.21 (digest-pinned) + engine jar/assets + worker jar + `mdb` + reference + public pack; private pack mounted at `/private` via `MDB_PRIVATE_SCENARIOS`. Two engine stages: `engine-built` (fetch pinned commit, apply patches, build with local Arc; 46 s warm / minutes cold) and `engine-local` (`engine/dist` you built; ~30 s). `docker/smoke_test.py` passes on both: operator-API episode, MCP `get_briefing`/`server_info`/`wait`/`screenshot` (render worker), game content hash `5c5e496e5c5c...` equals the pin, private-pack scenario playable, pool = `--cpus` (2 and 3 checked). Finding: the container jar (Arc from source) is byte-different from the local jitpack-Arc jar (`jar_sha256`, `jar_content_sha256`, patched-tree `engine_commit`) but has the same game content hash. The old `docker/Dockerfile` is now target `harness`. `--max-episodes auto`/`MDB_MAX_EPISODES` (host default stays 2).

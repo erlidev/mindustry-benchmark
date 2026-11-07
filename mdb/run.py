@@ -219,6 +219,11 @@ async def run_episode(
         "episode": eid,
         "run_dir": str(run_dir),
         "finish_reason": result.get("finish_reason") or final.get("finish_reason"),
+        "passed": result.get("passed"),
+        "tool_calls_to_pass": result.get("tool_calls_to_pass"),
+        "turns_to_pass": result.get("turns_to_pass"),
+        "ticks_to_pass": result.get("ticks_to_pass"),
+        "milestones": result.get("milestones"),
         "score": result.get("score"),
         "outcome": result.get("outcome"),
         "efficiency": result.get("efficiency"),
@@ -325,7 +330,8 @@ async def run_bundle(
             write_bundle_row(bundle, row)
             sc = row.get("score") or {}
             log(
-                f"{row['scenario']} seed {seed}: raw {sc.get('raw')} norm {sc.get('normalized')} "
+                f"{row['scenario']} seed {seed}: {'PASSED' if row.get('passed') else 'not passed'} (raw {sc.get('raw')}) "
+                f"tool calls to pass {row.get('tool_calls_to_pass')} "
                 f"turns {(row.get('efficiency') or {}).get('turns')} out_tokens {(row.get('efficiency') or {}).get('output_tokens')} "
                 f"[{row.get('finish_reason')}{' ' + row['harness_error'] if row.get('harness_error') else ''}] -> {row['episode']}"
             )

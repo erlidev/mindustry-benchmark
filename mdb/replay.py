@@ -154,7 +154,7 @@ def replay_episode(
                 if k in mo:
                     check(f"final {k}", mo[k], outcome[k])
             check("final core_hp", round(mo.get("core_hp", 0.0), 3), round(core_hp, 3))
-            for k in ("raw", "normalized", "tie_breaks", "superhuman_margin"):
+            for k in ("passed", "raw", "tie_breaks"):
                 check(f"score.{k}", metrics["score"].get(k), score.get(k))
     finally:
         if own:

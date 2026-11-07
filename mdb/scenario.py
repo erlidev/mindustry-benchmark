@@ -25,8 +25,9 @@ SCENARIO_DIR = REPO_ROOT / "scenarios"
 PRIVATE_ENV = "MDB_PRIVATE_SCENARIOS"
 
 MODES = ("survival", "attack", "pvp", "sandbox", "campaign")
-# waves_survived: survival; attack: win + speed, partial credit = enemy core health removed; item_rate: items delivered
-# to the cores per game minute over the last window; power_rate: mean power produced over the last window.
+# Every metric defines a pass condition (mdb/scoring.py): waves_survived: the target wave is reached with a core alive; attack:
+# every enemy core destroyed; item_rate: items delivered to the cores per game minute over a full window reach `target`;
+# power_rate: mean power produced over a full window reaches `target`; campaign: the named ladder sectors are captured.
 METRICS = ("waves_survived", "attack", "item_rate", "power_rate", "campaign")
 PACKS = ("dev", "private")
 BASELINES_FILE = "baselines.json"
@@ -71,15 +72,9 @@ class SlotSpec:
 @dataclass(frozen=True)
 class Scoring:
     metric: str = "waves_survived"
-    target: int = (
-        15  # waves for survival; informational target rate (items or power per minute/second) for production
-    )
+    target: int = 15  # the pass threshold: waves for survival; items per minute or power units per second for production
     items: tuple[str, ...] = ()  # item_rate: the items whose deliveries are summed
     window_minutes: float = 5.0  # item_rate / power_rate: the last N game minutes before the episode ends
-    # raw metric of the idle agent and of the scripted reference bot. Written by `mdb baseline generate` into the
-    # root's baselines.json (not hand-typed); the YAML may override them for experiments.
-    idle_baseline: float | None = None
-    reference: float | None = None
 
 
 @dataclass(frozen=True)
@@ -331,6 +326,7 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
     _check_keys(
         "scenario.scoring",
         sc,
+        # idle_baseline / reference: accepted and ignored (the pass/fail scoring has no normalization; older private packs may still set them)
         {"metric", "target", "items", "window_minutes", "idle_baseline", "reference"},
     )
     metric = sc.get("metric", "waves_survived")
@@ -351,10 +347,12 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         items = [items]
     if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
         raise ScenarioError("scenario.scoring.items: expected a list of item names")
+    if metric in ("item_rate", "power_rate") and not target:
+        raise ScenarioError(
+            f"scenario.scoring.target: {metric} needs a target (the rate that passes, items per game minute or power units per second)"
+        )
     if metric == "item_rate" and not items:
         raise ScenarioError("scenario.scoring.items: item_rate needs at least one item (e.g. [copper])")
-    idle = sc.get("idle_baseline")
-    ref = sc.get("reference")
     pack = data.get("pack", "dev")
     if pack not in PACKS:
         raise ScenarioError(f"scenario.pack: '{pack}' is not one of {', '.join(PACKS)}")
@@ -363,8 +361,6 @@ def parse_scenario(data: Any, path: str = "") -> Scenario:
         target=target,
         items=tuple(items),
         window_minutes=_num("scoring.window_minutes", sc.get("window_minutes", 5.0), 0.5, 600, integer=False),
-        idle_baseline=None if idle is None else _num("scoring.idle_baseline", idle, 0, 1e9, integer=False),
-        reference=None if ref is None else _num("scoring.reference", ref, 0, 1e9, integer=False),
     )
 
     campaign: dict[str, Any] = {}
@@ -457,8 +453,7 @@ def _find(ref: str | Path, root: Path | None) -> tuple[Path, Path, str] | None:
 def load_scenario(ref: str | Path, root: Path | None = None) -> Scenario:
     """Load by id (``survival/ground-zero-15``) from ``scenarios/`` (then the private roots) or by file path.
 
-    Baselines come from the root's ``baselines.json`` unless the YAML sets them; a custom map (``map: maps/x.msav``)
-    is resolved against the root and hashed.
+    A custom map (``map: maps/x.msav``) is resolved against the root and hashed.
     """
     found = _find(ref, root)
     if found is None:
@@ -483,14 +478,6 @@ def load_scenario(ref: str | Path, root: Path | None = None) -> Scenario:
                 )
             data["map_file"] = str(mf)
             data["map_sha256"] = hashlib.sha256(mf.read_bytes()).hexdigest()
-        sc = data.setdefault("scoring", {}) or {}
-        if isinstance(sc, dict) and isinstance(data.get("id"), str):
-            b = load_baselines(base).get(data["id"]) or {}
-            if "idle_baseline" not in sc and b.get("idle"):
-                sc["idle_baseline"] = b["idle"]["mean"]
-            if "reference" not in sc and b.get("reference"):
-                sc["reference"] = b["reference"]["mean"]
-            data["scoring"] = sc
         camp = data.get("campaign")
         if data.get("mode") == "campaign" and isinstance(camp, dict) and camp.get("checkpoint"):
             from .campaign import checkpoint_sha256

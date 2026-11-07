@@ -103,9 +103,12 @@ not_permitted (the action or tool is not allowed for your slot or in this scenar
 Reserved for multi-agent play (not raised in this version): not_your_turn (it is not your slot's turn), conflict (another slot's
 plan for the same tile was applied first). A rejected action never changes the game.""",
     "scoring": """\
-Survival: score = waves survived (capped at the target) before every core is destroyed; tie-breaks are core health left,
-then buildings lost. Reported normalized 0-1 between an idle agent and a scripted reference. Efficiency metrics (turns,
-tool calls, game ticks, invalid-action rate) are reported but not part of the score.""",
+Every scenario is pass or fail, and get_briefing states the pass condition: survival = the target wave is reached with a core
+alive; attack = every enemy core destroyed; production = the target rate held over the full averaging window; campaign = the
+named sectors captured. The episode ends when the goal is reached, when you lose, or when a budget (turns, ticks, tool calls)
+runs out. The result also reports how many tool calls, turns and game ticks it took you to pass (fewer is better; not a
+condition), and a secondary diagnostic of progress (waves survived, enemy core damage, the rate, the share of campaign goals).
+Efficiency metrics (turns, tool calls, game ticks, invalid-action rate) are reported but never change pass or fail.""",
 }
 
 

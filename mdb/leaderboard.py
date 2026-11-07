@@ -1,8 +1,9 @@
-"""``mdb leaderboard``: aggregate results bundles per scenario and model(+harness) with 95% bootstrap CIs over seeds.
+"""``mdb leaderboard``: aggregate results bundles per scenario and model(+harness) over seeds.
 
-Headline number: mean normalized score (0-1, clamped). Next to it: the *superhuman margin* (mean unclamped excess above the
-reference bot, so a model that beats the reference is visible even though the score saturates at 1), and the efficiency
-metrics (reported, never folded into the score).
+Headline number (owner decision 2026-11-06, replacing the spec's idle/reference normalization): the **pass rate** over seeds with a 95%
+Wilson interval, and the **median tool calls among the passes** (``tool_calls_to_pass``; also turns and ticks to pass). The raw metric
+(waves, enemy core damage, rate, campaign fraction) is a secondary diagnostic. Efficiency metrics (turns, calls, ticks, tokens,
+invalid-action rate) are reported next to it, never folded in.
 
 Lanes (spec "Fairness"/"Reporting rules"): ``verified`` rows come from bundles the operator ran (``mdb run``, the Inspect
 runner); ``self_reported`` rows come from hand-run episodes imported with ``mdb import-runs`` and carry the harness' own
@@ -48,6 +49,33 @@ def bootstrap_ci(
     lo = means[int((1 - level) / 2 * resamples)]
     hi = means[min(resamples - 1, int((1 + level) / 2 * resamples))]
     return (lo, hi)
+
+
+def wilson_ci(passes: int, n: int, z: float = 1.959964) -> tuple[float, float]:
+    """95% Wilson score interval of a pass rate (well behaved at 0/n and n/n and for the small n of a seed set)."""
+    if n <= 0:
+        return (float("nan"), float("nan"))
+    p = passes / n
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def row_passed(row: dict[str, Any]) -> bool:
+    """``passed`` of an episode row. Rows written before the pass/fail scoring carry only a score: survival and attack are
+    derived from it (target reached, win); anything else counts as not passed."""
+    if row.get("passed") is not None:
+        return bool(row["passed"])
+    sc = row.get("score") or {}
+    raw, target = sc.get("raw"), sc.get("target")
+    if raw is None:
+        return False
+    if sc.get("metric") == "waves_survived":
+        return target is not None and raw >= target
+    if sc.get("metric") == "attack":
+        return raw >= 1.0
+    return False
 
 
 LANES = ("verified", "self_reported")
@@ -118,16 +146,29 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
     return {"path": str(p), "meta": meta, "rows": rows}
 
 
-def unclamped(score: dict[str, Any]) -> float | None:
-    """(raw - idle) / (reference - idle), not clamped; None when the scenario has no baselines."""
-    idle, ref, raw = score.get("idle_baseline"), score.get("reference"), score.get("raw")
-    if idle is None or ref is None or raw is None or ref <= idle:
-        return None
-    return (raw - idle) / (ref - idle)
-
-
 def _mean(xs: list[float]) -> float | None:
     return statistics.fmean(xs) if xs else None
+
+
+def _median(xs: list[float]) -> float | None:
+    return statistics.median(xs) if xs else None
+
+
+def _milestones(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Campaign sectors captured per seed: how many seeds got there, and the median effort of those that did."""
+    seen: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        for m in r.get("milestones") or []:
+            seen[m["sector"]].append(m)
+    return {
+        k: {
+            "captured_in": len(v),
+            "of": len(rows),
+            "median_tool_calls": _median([m["tool_calls"] for m in v]),
+            "median_ticks": _median([m["ticks"] for m in v]),
+        }
+        for k, v in sorted(seen.items(), key=lambda kv: -len(kv[1]))
+    }
 
 
 def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dict[str, Any]:
@@ -171,10 +212,9 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
     out_rows = []
     for _key, g in sorted(groups.items(), key=lambda kv: (LANES.index(kv[0][0]), kv[0][1:])):
         rows = g["rows"]
-        norm = [r["score"]["normalized"] for r in rows if r["score"].get("normalized") is not None]
         raw = [r["score"]["raw"] for r in rows]
-        unc = [u for u in (unclamped(r["score"]) for r in rows) if u is not None]
-        margin = [max(0.0, u - 1.0) for u in unc]
+        passed = [r for r in rows if row_passed(r)]
+        n_pass = len(passed)
         usages = [(r["episode"], episode_reference_usage(r)) for r in rows]
         entry: dict[str, Any] = {
             "lane": g["lane"],
@@ -187,12 +227,20 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
             "seeds": sorted(r["seed"] for r in rows),
             "n": len(rows),
             "excluded_infra_failures": g["excluded"],
-            "score_mean": _mean(norm),
-            "score_ci95": bootstrap_ci(norm) if norm else None,
+            "passes": n_pass,
+            "pass_rate": n_pass / len(rows) if rows else None,
+            "pass_ci95": wilson_ci(n_pass, len(rows)) if rows else None,
+            "median_tool_calls_to_pass": _median(
+                [r["tool_calls_to_pass"] for r in passed if r.get("tool_calls_to_pass") is not None]
+            ),
+            "median_turns_to_pass": _median(
+                [r["turns_to_pass"] for r in passed if r.get("turns_to_pass") is not None]
+            ),
+            "median_ticks_to_pass": _median(
+                [r["ticks_to_pass"] for r in passed if r.get("ticks_to_pass") is not None]
+            ),
             "raw_mean": _mean(raw),
-            "superhuman_margin": _mean(margin),
-            "unclamped_mean": _mean(unc),
-            "wins": sum(1 for r in rows if (r.get("outcome") or {}).get("won")),
+            "milestones": _milestones(rows),
             "episodes": [r["episode"] for r in rows],
             "reference_usage": _usage_summary([u for _e, u in usages if u]),
             "per_episode_reference": [
@@ -215,7 +263,7 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
             ]
             entry[key] = _mean(vals)
         out_rows.append(entry)
-    # overall per model+harness: mean of scenario means (each scenario counts once)
+    # overall per model+harness: pooled over episodes (a scenario run with more seeds counts more)
     by_model: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for e in out_rows:
         by_model[(e["lane"], e["model"], e["harness"], e["reasoning"], e["web"])].append(e)
@@ -223,8 +271,9 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
     for (lane, m, h, rs, web), es in sorted(
         by_model.items(), key=lambda kv: (LANES.index(kv[0][0]), kv[0][1:])
     ):
-        sc = [e["score_mean"] for e in es if e["score_mean"] is not None]
-        mg = [e["superhuman_margin"] for e in es if e["superhuman_margin"] is not None]
+        eps = sum(e["n"] for e in es)
+        passes = sum(e["passes"] for e in es)
+        calls = [e["median_tool_calls_to_pass"] for e in es if e["median_tool_calls_to_pass"] is not None]
         overall.append(
             {
                 "lane": lane,
@@ -234,18 +283,23 @@ def summarize(bundles: list[str | Path], *, include_errors: bool = False) -> dic
                 "reasoning": rs,
                 "reference_usage": _usage_summary([u for e in es for u in e["_usages"]]),
                 "scenarios": len(es),
-                "episodes": sum(e["n"] for e in es),
-                "score_mean": _mean(sc),
-                "superhuman_margin": _mean(mg),
+                "scenarios_all_seeds_passed": sum(1 for e in es if e["n"] and e["passes"] == e["n"]),
+                "episodes": eps,
+                "passes": passes,
+                "pass_rate": passes / eps if eps else None,
+                "pass_ci95": wilson_ci(passes, eps) if eps else None,
+                "median_tool_calls_to_pass": _median(
+                    calls
+                ),  # median over scenarios of the per-scenario median
             }
         )
     overall.sort(
-        key=lambda o: (LANES.index(o["lane"]), -(o["score_mean"] if o["score_mean"] is not None else -1))
+        key=lambda o: (LANES.index(o["lane"]), -(o["pass_rate"] if o["pass_rate"] is not None else -1))
     )
     for e in out_rows:
         del e["_usages"]
     return {
-        "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED, "level": 0.95},
+        "ci": {"method": "wilson", "level": 0.95},
         "overall": overall,
         "rows": out_rows,
     }
@@ -291,6 +345,10 @@ LANE_NOTES = {
 }
 
 
+def _ci(ci: Any) -> str:
+    return f"[{100 * ci[0]:.0f}%, {100 * ci[1]:.0f}%]" if ci else "-"
+
+
 def _pct(v: float | None) -> str:
     return "-" if v is None else f"{100 * v:.1f}%"
 
@@ -308,13 +366,14 @@ def _lane_markdown(lane: str, overall: list[dict[str, Any]], rows: list[dict[str
     lines += [
         "### Overall",
         "",
-        f"| Model | Harness |{web_h} Scenarios | Episodes | Score (mean of scenarios) | Superhuman margin |",
-        f"| --- | --- |{web_s} ---: | ---: | ---: | ---: |",
+        f"| Model | Harness |{web_h} Scenarios | Episodes | Passed | Pass rate | 95% CI | Scenarios passed on every seed | Median tool calls to pass |",
+        f"| --- | --- |{web_s} ---: | ---: | ---: | ---: | --- | ---: | ---: |",
     ]
     for o in overall:
         web = f" {o['web'] or '-'} |" if sr else ""
         lines.append(
-            f"| {_model_label(o)} | {o['harness']} |{web} {o['scenarios']} | {o['episodes']} | {_f(o['score_mean'])} | {_f(o['superhuman_margin'])} |"
+            f"| {_model_label(o)} | {o['harness']} |{web} {o['scenarios']} | {o['episodes']} | {o['passes']} | {_pct(o['pass_rate'])} | {_ci(o['pass_ci95'])} | "
+            f"{o['scenarios_all_seeds_passed']} | {_g(o['median_tool_calls_to_pass'])} |"
         )
     lines += [
         "",
@@ -338,19 +397,17 @@ def _lane_markdown(lane: str, overall: list[dict[str, Any]], rows: list[dict[str
         "",
         "### Per scenario",
         "",
-        "Score = mean normalized 0-1 with 95% bootstrap CI over seeds. Superhuman margin = mean unclamped excess above the reference bot. "
-        "Ref calls = reference-tool calls per episode.",
+        "Pass rate over seeds with a 95% Wilson interval; tool calls / turns / ticks to pass are medians over the passing seeds. Raw = the "
+        "scenario's raw metric (waves survived, enemy core damage, rate, campaign fraction), a diagnostic. Ref calls = reference-tool calls per episode.",
         "",
-        f"| Scenario | Model | Harness |{web_h} n | Score | 95% CI | Raw | Superhuman margin | "
+        f"| Scenario | Model | Harness |{web_h} n | Passed | Pass rate | 95% CI | Tool calls to pass | Turns to pass | Ticks to pass | Raw | "
         + " | ".join(label for _k, label in EFFICIENCY)
         + " | ref calls | ref share |",
-        f"| --- | --- | --- |{web_s} ---: | ---: | --- | ---: | ---: | "
+        f"| --- | --- | --- |{web_s} ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | "
         + " | ".join("---:" for _ in EFFICIENCY)
         + " | ---: | ---: |",
     ]
     for e in rows:
-        ci = e["score_ci95"]
-        ci_s = f"[{ci[0]:.3f}, {ci[1]:.3f}]" if ci else "-"
         note = (
             f" (+{e['excluded_infra_failures']} infra failures excluded)"
             if e["excluded_infra_failures"]
@@ -359,11 +416,32 @@ def _lane_markdown(lane: str, overall: list[dict[str, Any]], rows: list[dict[str
         u = e.get("reference_usage") or {}
         web = f" {e['web'] or '-'} |" if sr else ""
         lines.append(
-            f"| {e['scenario']} | {_model_label(e)} | {e['harness']} |{web} {e['n']}{note} | {_f(e['score_mean'])} | {ci_s} | {_f(e['raw_mean'], 2)} | "
-            f"{_f(e['superhuman_margin'])} | "
+            f"| {e['scenario']} | {_model_label(e)} | {e['harness']} |{web} {e['n']}{note} | {e['passes']} | {_pct(e['pass_rate'])} | {_ci(e['pass_ci95'])} | "
+            f"{_g(e['median_tool_calls_to_pass'])} | {_g(e['median_turns_to_pass'])} | {_g(e['median_ticks_to_pass'])} | {_f(e['raw_mean'], 2)} | "
             + " | ".join(_g(e[k]) for k, _l in EFFICIENCY)
             + f" | {_g(u.get('calls_per_episode'))} | {_pct(u.get('share'))} |"
         )
+    ms = [e for e in rows if e.get("milestones")]
+    if ms:
+        lines += [
+            "",
+            "### Campaign milestones",
+            "",
+            "Sectors captured (seeds that got there / seeds), with the median tool calls and game ticks at the capture.",
+            "",
+        ]
+        for e in ms:
+            lines.append(f"**{e['scenario']}** - {_model_label(e)}")
+            lines.append("")
+            lines += [
+                "| Sector | Captured in | Median tool calls | Median ticks |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+            for sec, m in e["milestones"].items():
+                lines.append(
+                    f"| {sec} | {m['captured_in']}/{m['of']} | {_g(m['median_tool_calls'])} | {_g(m['median_ticks'])} |"
+                )
+            lines.append("")
     lines.append("")
     return lines
 
@@ -375,9 +453,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
         rows = [r for r in summary["rows"] if r["lane"] == lane]
         if overall or rows:
             lines += _lane_markdown(lane, overall, rows)
-    b = summary["bootstrap"]
     lines.append(
-        f"CI: percentile bootstrap of the mean, {b['resamples']} resamples, seed {b['seed']}. Fewer than 5 seeds is a smoke run, not a result."
+        "CI: 95% Wilson score interval of the pass rate. Fewer than 5 seeds is a smoke run, not a result."
     )
     return "\n".join(lines) + "\n"
 

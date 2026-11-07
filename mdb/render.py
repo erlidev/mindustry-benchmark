@@ -258,12 +258,11 @@ def _score_line(sc: dict[str, Any] | None) -> str:
         return ""
     metric = sc.get("metric", "waves_survived")
     if metric == "waves_survived":
-        s = f"waves survived {sc.get('raw')}/{sc.get('target')}"
+        diag = f"waves survived {sc.get('raw')}/{sc.get('target')}"
     else:
-        s = f"{metric} {sc.get('raw')}"
-    if sc.get("normalized") is not None:
-        s += f", normalized score {sc['normalized']:.3f}"
-    return s
+        diag = f"{metric} {sc.get('raw')}"
+    verdict = "PASSED" if sc.get("passed") else "NOT PASSED"
+    return f"{verdict} ({diag})"
 
 
 def r_action(d: dict[str, Any]) -> str:
@@ -516,7 +515,7 @@ def r_episode_status(d: dict[str, Any]) -> str:
 def _so_far(sc: dict[str, Any]) -> str:
     unit = "waves survived so far" if sc.get("metric") == "waves_survived" else f"{sc.get('metric')} so far"
     tgt = f"/{sc['target']}" if sc.get("metric") == "waves_survived" else ""
-    return f"{unit} {sc.get('so_far')}{tgt}"
+    return f"{'PASSED' if sc.get('passed') else 'not passed yet'} ({unit} {sc.get('so_far')}{tgt})"
 
 
 def r_server_info(d: dict[str, Any]) -> str:

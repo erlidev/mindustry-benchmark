@@ -1,21 +1,22 @@
-"""Scoring (spec: "Scoring and metrics"): raw metric per mode, tie-breaks, normalization against idle and reference baselines.
+"""Scoring (owner decision 2026-11-06, supersedes the spec's idle/reference normalization): every scenario has a *pass condition*.
 
-Raw metrics (``scenario.scoring.metric``)
+The primary result of an episode is ``passed`` (bool) plus the effort it took: ``tool_calls_to_pass``, ``turns_to_pass`` and
+``ticks_to_pass`` (the counters at the moment the condition first held; null when it never did). The raw metric below is kept
+as a secondary diagnostic (``score.raw``), with its tie-breaks.
 
-* ``waves_survived`` (survival): waves survived before the core is destroyed, capped at the target wave.
-  Tie-breaks: core health remaining, then own building value lost.
-* ``attack``: a single number that orders results the way the spec does. No win: the fraction of the enemy cores' health
-  removed (0..1). Win (every enemy core destroyed): ``1 + (1 - ticks_used / max_ticks)`` (1..2), so any win beats any
-  non-win and a faster win is better. Tie-break: own building value lost.
-* ``item_rate`` (production/lab): items of the scenario's target items delivered into the cores per game minute over the
-  last ``window_minutes`` (default 5) before the episode ended. Tie-breaks: build value spent, power surplus.
-* ``power_rate`` (lab): mean power produced (units/s) over the same window.
+Pass conditions (``scenario.scoring.metric``)
+
+* ``waves_survived`` (survival): the target wave is reached with a core alive (the engine's win: ``winWave`` reached, no enemies left).
+  Raw: waves survived before the core is destroyed, capped at the target. Tie-breaks: core health left, own building value lost.
+* ``attack``: every enemy core is destroyed. Raw: the fraction of the enemy cores' health removed (0..1); a win is
+  ``1 + (1 - ticks_used / max_ticks)`` (1..2). Tie-break: own building value lost.
+* ``item_rate`` (production/lab): items of the scenario's target items delivered into the cores reach ``target`` per game minute over a full
+  ``window_minutes`` window (default 5). Raw: that rate over the last window. Tie-breaks: build value spent, power surplus.
+* ``power_rate`` (lab): mean power produced (units/s) over such a window reaches ``target``.
+* ``campaign``: every ladder sector the scenario names is captured (``mdb/campaign.py``).
 
 Building value is the sum of the item amounts in a block's build cost (``reference/content.jsonl``, ``cost``), each item
 counted once per unit. It is a deliberately simple, public measure; it is only ever used as a tie-break.
-
-Normalization is ``clamp((x - idle) / (reference - idle))``; the unclamped excess over the reference is reported as the
-superhuman margin. Idle and reference are the means of the scenario's baseline runs (``baselines.json``).
 """
 
 from __future__ import annotations
@@ -71,24 +72,6 @@ def attack_raw(*, won: bool, removed_fraction: float, ticks: int, max_ticks: int
     return round(max(0.0, min(1.0, removed_fraction)), 4)
 
 
-def normalize(raw: float, idle: float | None, reference: float | None) -> dict[str, Any]:
-    """``clamp((x - idle) / (ref - idle))``; the unclamped value above the reference is the superhuman margin."""
-    out: dict[str, Any] = {"raw": raw, "idle_baseline": idle, "reference": reference}
-    if idle is None or reference is None:
-        out["normalized"] = None
-        out["note"] = "scenario has no idle/reference baselines yet"
-        return out
-    if reference <= idle:
-        out["normalized"] = 1.0 if raw >= reference else 0.0
-        out["note"] = "reference is not above idle; normalization degenerate"
-        return out
-    unclamped = (raw - idle) / (reference - idle)
-    out["normalized"] = max(0.0, min(1.0, unclamped))
-    if unclamped > 1.0:
-        out["superhuman_margin"] = unclamped - 1.0
-    return out
-
-
 def production_stats(stats: dict[str, Any], items: tuple[str, ...], window_ticks: int) -> dict[str, Any]:
     """Rates over the last ``window_ticks`` from the worker's ``score_stats`` (cumulative deliveries sampled every
     ``period`` ticks from ``tick0``, power sampled the same way)."""
@@ -111,6 +94,7 @@ def production_stats(stats: dict[str, Any], items: tuple[str, ...], window_ticks
     surplus = [max(0.0, p - n) for p, n in zip(produced, needed, strict=False)]
     return {
         "window_ticks": now - t_start,
+        "window_full": now - t_start >= window_ticks - period,
         "per_item": per_item,
         "item_rate": round(sum(per_item.values()), 3),
         "power_avg": round(sum(produced) / len(produced), 3) if produced else 0.0,
@@ -190,8 +174,27 @@ def needs_stats(scenario: Scenario) -> bool:
     return scenario.scoring.metric != "waves_survived" or scenario.mode == "attack"
 
 
+def is_passed(scenario: Scenario, outcome: dict[str, Any]) -> bool:
+    """Whether the scenario's pass condition holds in ``outcome`` (see the module docstring)."""
+    sc = scenario.scoring
+    if sc.metric == "waves_survived":
+        if outcome.get("lost"):
+            return False
+        raw = survival_raw(wave=outcome["wave"], won=outcome["won"], lost=False, target=int(sc.target))
+        return raw >= int(sc.target)
+    if sc.metric == "attack":
+        return bool(outcome.get("won"))
+    if sc.metric in ("item_rate", "power_rate"):
+        pr = outcome.get("production") or {}
+        if not pr.get("window_full") or not sc.target:
+            return False
+        value = pr.get("item_rate" if sc.metric == "item_rate" else "power_avg", 0.0)
+        return float(value) >= float(sc.target)
+    return False
+
+
 def score_episode(scenario: Scenario, outcome: dict[str, Any]) -> dict[str, Any]:
-    """``outcome``: see :meth:`OutcomeTracker.outcome`."""
+    """``outcome``: see :meth:`OutcomeTracker.outcome`. Returns ``passed`` and the raw metric with its tie-breaks."""
     sc = scenario.scoring
     base: dict[str, Any] = {"core_hp": round(outcome.get("core_hp", 0.0), 3)}
     lost = {
@@ -223,50 +226,59 @@ def score_episode(scenario: Scenario, outcome: dict[str, Any]) -> dict[str, Any]
         ties = {"build_value_spent": outcome.get("built_value", 0)}
         if sc.metric == "item_rate":
             ties["power_surplus_avg"] = pr.get("power_surplus_avg", 0.0)
-    s = normalize(raw, sc.idle_baseline, sc.reference)
-    s.update(metric=sc.metric, target=sc.target, tie_breaks=ties)
+    s: dict[str, Any] = {
+        "passed": is_passed(scenario, outcome),
+        "raw": raw,
+        "metric": sc.metric,
+        "target": sc.target,
+        "tie_breaks": ties,
+    }
     if sc.metric == "item_rate" and outcome.get("production"):
-        s["per_item"] = outcome["production"]["per_item"]
+        s["per_item"] = outcome["production"].get("per_item", {})
     return s
 
 
+def passes_live(scenario: Scenario) -> bool:
+    """Whether the pass condition can first hold in the middle of an episode, not only at its end (production targets
+    and campaign sectors; survival and attack pass at the engine's game over)."""
+    return scenario.scoring.metric in ("item_rate", "power_rate", "campaign")
+
+
 def objective_text(scenario: Scenario) -> str:
-    """One-paragraph statement of the goal and the score, shown in ``get_briefing`` (rules enforced by the API, not here)."""
+    """One-paragraph statement of the goal and how it is judged, shown in ``get_briefing`` (rules enforced by the API, not here)."""
     sc = scenario.scoring
     if sc.metric == "campaign":
         from .campaign import objective_text as campaign_objective
 
         return campaign_objective(scenario)
+    effort = " The result is pass or fail; the number of tool calls (and turns and game time) you needed to pass is reported too."
     if sc.metric == "waves_survived":
         t = int(sc.target)
         return (
-            f"Survive {t} waves: win when the wave counter reaches {t} with no enemies left; "
-            f"lose when your core is destroyed. Score = waves survived (max {t})."
+            f"Pass: survive {t} waves, i.e. the wave counter reaches {t} with no enemies left while your core stands. "
+            f"You fail if your core is destroyed or the budget runs out first.{effort}"
         )
     if sc.metric == "attack":
         return (
-            "Destroy every enemy core; you lose if your core is destroyed. Score: a win beats any non-win and a faster "
-            "win scores higher; without a win it is the fraction of the enemy cores' health you removed. "
-            "Ties are broken by the value of your own buildings lost."
+            "Pass: destroy every enemy core. You fail if your core is destroyed or the budget runs out first. "
+            f"Progress is the fraction of the enemy cores' health removed.{effort}"
         )
     mins = f"{sc.window_minutes:g}"
     if sc.metric == "item_rate":
         what = " + ".join(sc.items)
-        tgt = f" (a good result is about {sc.target:g} per minute)" if sc.target else ""
         return (
-            f"Maximise {what} delivered into your core per game minute{tgt}. Score = the rate over the last {mins} game "
-            f"minutes before the episode ends, counting items that enter the core by conveyor or drill; taking items out "
-            "of the core and putting them back does not count. There are no enemies. Ties: less build cost spent."
+            f"Pass: deliver {what} into your core at {sc.target:g} per game minute or more, averaged over {mins} full game "
+            "minutes (items count when they enter the core by conveyor or drill; taking items out of the core and putting them "
+            f"back does not count). There are no enemies. The episode ends when you reach it.{effort}"
         )
-    tgt = f" (a good result is about {sc.target:g} power units/s)" if sc.target else ""
     return (
-        f"Maximise the power your generators produce{tgt}. Score = mean power produced per second over the last {mins} "
-        "game minutes before the episode ends. There are no enemies. Ties: less build cost spent."
+        f"Pass: your generators produce {sc.target:g} power units per second or more on average over {mins} full game minutes. "
+        f"There are no enemies. The episode ends when you reach it.{effort}"
     )
 
 
 def progress(scenario: Scenario, outcome: dict[str, Any]) -> dict[str, Any]:
-    """Live score so far from a provisional outcome (``episode_status``)."""
+    """Live state from a provisional outcome (``episode_status``): whether the pass condition holds, and the raw diagnostic."""
     sc = scenario.scoring
     s = score_episode(scenario, outcome)
-    return {"metric": sc.metric, "so_far": s["raw"], "target": sc.target}
+    return {"metric": sc.metric, "passed": s["passed"], "so_far": s["raw"], "target": sc.target}

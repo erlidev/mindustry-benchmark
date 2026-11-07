@@ -870,7 +870,11 @@ def test_ucontrol_build_rejections_are_reported(gz):
     r = gz.step(300)
     ev = [e for e in r["events"] if e["type"] == "ucontrol_build_rejected"]
     assert ev, r["events"]
-    assert ev[0]["block"] == "duo" and ev[0]["reason"] == "invalid_placement" and (ev[0]["x"], ev[0]["y"]) == (129, 55)
+    assert (
+        ev[0]["block"] == "duo"
+        and ev[0]["reason"] == "invalid_placement"
+        and (ev[0]["x"], ev[0]["y"]) == (129, 55)
+    )
     assert len(ev) == 1  # reported once per step, not on every retry
     # a valid plan on free ground is built and not reported
     code = "ubind @poly\nucontrol build 133 63 @duo 0 0\nwait 1"

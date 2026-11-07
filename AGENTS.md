@@ -121,7 +121,7 @@ uv run mdb serve --episode survival/ground-zero-15 --seed 3   # service + one ep
 uv run mdb episode create --scenario survival/ground-zero-15 --seed 3   # on a running service: slot token, MCP URL, claude command
 uv run mdb episode list | status <id> | abort <id> | export <id>
 uv run mdb baseline idle|reference --scenario <id> --seeds 0,1,2   # scripted bots through the real MCP endpoint (docs/playtest.md)
-uv run mdb baseline generate --set core-v1 --seeds 0,1,2   # idle + reference over a set -> <root>/baselines.json (never hand-typed). Fingerprints cover scenario+map, bot code, engine, worker sim sources: regenerate after editing any (docs/scenarios.md)
+uv run mdb baseline generate --set core-v1 --seeds 0,1,2   # idle + reference sanity runs over a set -> <root>/baselines.json (never hand-typed): idle must fail, reference should pass; scoring is pass/fail, the baselines are no longer a scale (docs/scenarios.md)
 uv run mdb mapgen [--only lab-graphite]     # regenerate scenarios/maps/*.msav with the Java MapGen (use --only: a full run changes every map file's bytes and thus every fingerprint)
 MDB_PRIVATE_SCENARIOS=/path/to/private-pack uv run mdb run --scenario-set <private set> ...   # private pack: same layout as scenarios/, never committed
 engine/scripts/build-reference.sh [--no-verify|--verify-only]   # regenerate reference/ from the engine, run the 2% measurement checks, rewrite manifest.json

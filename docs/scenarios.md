@@ -1,4 +1,4 @@
-# Scenario packs, scoring and baselines (owner guide)
+# Scenario packs, pass/fail scoring and sanity baselines (owner guide)
 
 Spec: "Game modes and scenario specification", "Scoring and metrics", "Fairness" (contamination). Code: `mdb/scenario.py` (loader, packs),
 `mdb/scoring.py` (metrics), `mdb/refbots.py` + `mdb/refplan.py` (reference bots), `mdb/baselines.py` (`mdb baseline`),
@@ -85,28 +85,38 @@ agent sandbox (spec "Fairness"; `docs/harness.md` section 4). `.gitignore` alrea
 `id`, `title`, `pack`, `map` (built-in `serpulo/<name>` or a custom `maps/<name>.msav`), `mode` (`survival | attack`), `rules` (validated by the
 worker against the v160.7 `Rules` schema), `team_rules` (per-team rules; attack scenarios set the enemy's `buildAi`, `rtsAi` and
 `infiniteResources` explicitly because of the engine quirk in the spec), `slots`, `timing`, `scoring`, `briefing`.
-`scoring`:
+`scoring` (owner decision 2026-11-06, replacing the spec's idle/reference normalization: "we don't need absolute scores, just whether it can pass a level or not, and maybe
+the number of tool calls it needs"). **Every scenario has a pass condition.** The primary result in `metrics.json` is `passed` (bool) plus `tool_calls_to_pass`, `turns_to_pass`
+and `ticks_to_pass` (the counters at the moment the condition first held, the passing call included; `null` when it never did). The raw metric stays as a secondary diagnostic
+(`score.raw`, with `score.tie_breaks`). Reaching the goal ends the episode (`finish_reason: passed` for the live ones).
 
-| `metric` | Needs | Raw value |
-| --- | --- | --- |
-| `waves_survived` | `target` (waves) | waves survived, capped at `target` (a lost game does not count the killing wave) |
-| `attack` | | no win: fraction of the enemy cores' health removed (0-1); win: `1 + (1 - ticks_used / max_ticks)` (1-2) |
-| `item_rate` | `items: [..]`, `window_minutes` (5) | items of those kinds delivered into the cores per game minute over the last window before the episode ends |
-| `power_rate` | `window_minutes` | mean power produced (units/s) over the same window |
+| `metric` | Needs | Passes when | Raw diagnostic |
+| --- | --- | --- | --- |
+| `waves_survived` | `target` (waves) | the wave counter reaches `target` with no enemies left while a core stands (the engine's win) | waves survived, capped at `target` (a lost game does not count the killing wave) |
+| `attack` | | every enemy core is destroyed | no win: fraction of the enemy cores' health removed (0-1); win: `1 + (1 - ticks_used / max_ticks)` (1-2) |
+| `item_rate` | `items: [..]`, `target` (per game minute), `window_minutes` (5) | the items delivered into the cores per game minute reach `target` over a full window (checked after every `wait`; the episode ends then) | that rate over the last window |
+| `power_rate` | `target` (units/s), `window_minutes` | mean power produced over a full window reaches `target` | the mean over the last window |
+| `campaign` | the `campaign:` block | every sector in `campaign.ladder` is captured (`ladder: all` = the 29 named sectors) | weighted share of ladder, reach and tech goals |
 
-Tie-breaks (reported in `score.tie_breaks`, never folded into the normalized score): survival `core_hp`, `building_value_lost`, `buildings_lost`;
-attack `building_value_lost`, `buildings_lost`, enemy cores left, fraction removed; production `build_value_spent`, `power_surplus_avg`.
+`passed` is `false` for an episode that ends any other way (core lost, budget out, resigned). The briefing's `objective` states the pass condition and says that the effort is reported.
+`target` is the pass threshold for production metrics (a scenario must set it; the reference bots meet it with some margin). Campaign episodes also report `milestones`: one
+`{sector, tool_calls, turns, ticks}` per sector captured during the run (a `wait` always stops on a capture, `sector_captured` event); on `serpulo-full` that list is the result
+below the single pass/fail bit.
+
+Tie-breaks (reported in `score.tie_breaks`, secondary): survival `core_hp`, `building_value_lost`, `buildings_lost`;
+attack `building_value_lost`, `buildings_lost`, enemy cores left, fraction removed; production `build_value_spent`, `power_surplus_avg`; campaign `ticks_used`.
 *Building value* is the sum of the item amounts in a block's build cost (`reference/content.jsonl`), counted once per block destroyed or built.
-`target` is informational for production metrics (the briefing says "a good result is about N").
 
 Deliveries are counted by the engine's own `state.stats.coreItemCount` (`CoreBlock.java:889-894`, every item that enters the default team's core
 through a block), sampled every 60 ticks by the worker (`score_stats`). Unloader loops would inflate it, so lab scenarios ban `unloader`.
 
-Normalization is `clamp((x - idle) / (reference - idle))`; the excess over the reference is the superhuman margin (unclamped).
+`mdb leaderboard` reports, per scenario and model: the pass rate over seeds with a 95% Wilson interval and the median tool calls (turns, ticks) among the passes, next to the raw mean
+and the existing efficiency columns (`docs/harness.md`). There is no normalization, superhuman margin or bootstrap any more.
 
-## Baselines
+## Sanity baselines
 
-`baselines.json` (per root) is written, never typed:
+`baselines.json` (per root) is written, never typed, and **no longer feeds any score**. It records two sanity runs per scenario: the `idle` bot (only `wait`) must *fail* and a
+scenario's `reference` bot (scripted, optional; official-map attack scenarios may have none) should *pass*:
 
 ```bash
 uv run mdb baseline generate --set core-v1 --seeds 0,1,2           # idle + reference bots through the real MCP endpoint, all scenarios
@@ -114,18 +124,17 @@ uv run mdb baseline generate --scenarios lab/graphite-chain --bots reference
 uv run mdb baseline idle|reference --scenario <id> --seeds 0,1,2   # just print
 ```
 
-Each entry stores the seeds, per-seed raw values, mean, the episode ids, a `fingerprint` with its components in `fingerprint_parts`, and the date.
-`load_scenario` fills `scoring.idle_baseline` / `reference` from the means (a YAML value overrides, for experiments). The components (`mdb/baselines.py`):
+Each entry stores per bot the seeds, `passed` per seed, `pass_rate`, `tool_calls_to_pass`, the raw diagnostics and the episode ids, plus a `fingerprint` with its components in
+`fingerprint_parts` and the date. The components (`mdb/baselines.py`) say what the bots ran against and are informational (a stale entry does not fail anything; regenerate when you want the record to match):
 
 | Part | Hash of |
 | --- | --- |
 | `scenario` | the scenario YAML and its map file |
-| `bots` | the syntax trees (comments and formatting do not count) of `mdb/refbots.py`, `mdb/refplan.py`, the idle and ground-zero bots in `mdb/baselines.py`, and a `bots.py` next to the scenario root |
+| `bots` | the syntax trees (comments and formatting do not count) of `mdb/refbots.py`, `mdb/refplan.py`, `mdb/attack_bots.py`, the idle and ground-zero bots in `mdb/baselines.py`, and a `bots.py` next to the scenario root |
 | `engine` | benchmark revision, pinned Mindustry commit, `engine/patches/*.patch`, the game content hash in `reference/manifest.json` |
 | `worker` | the worker sources that decide what actions and steps do: `StepApplication`, `StepConditions`, `ScenarioRules`, `SnapshotExtras`, `ScoreStats`, `actions/**`, `net/*.java` (not observation, spectate or campaign code) |
 
-`tests/test_scenarios.py` fails, naming the stale part, when any of them changed without regenerating the baselines. One edit to a reference bot module invalidates
-every baseline (the bots share helpers); `mdb baseline generate --set core-v1 --seeds 0,1,2` takes a few minutes.
+`tests/test_scenarios.py` checks the recorded runs (idle fails, reference passes) and the reference bots are replay-verified in the suite. Known gap: the generic survival reference bot reaches wave 13 of 15 on `survival/frozen-forest-15` and does not pass it (listed in `REFERENCE_DOES_NOT_PASS`).
 
 ## Agent-facing rules that scenarios can set
 
@@ -147,7 +156,7 @@ every baseline (the bots share helpers); `mdb baseline generate --set core-v1 --
   The engine's `enemyCoreBuildRadius` default (50 tiles) would forbid building within hail range of an enemy core, so attack scenarios set it to 160 units.
 * Reference bots (`REFERENCE_BOTS`) are *layout runners*: a fixed priority list of build steps with exact coordinates (labs), a terrain planner
   (`refplan.py`: copper field + belt + router chains with duos beside the routers; survival), or a hail battery hand-fed with graphite (attack). They use only
-  public tools, rebuild what is destroyed, and are not tuned beyond "reasonable". Their scores are the 1.0 of the scale; stronger play is the superhuman margin.
+  public tools, rebuild what is destroyed, and are not tuned beyond "reasonable". They show that a scenario is passable with the public tools and serve as regression tests; they are not a scale.
 
 ## Campaign scenarios (`mode: campaign`, set `campaign-v1`)
 
@@ -155,15 +164,15 @@ Spec "Campaign mode"; code `mdb/campaign.py` (episode, scoring, checkpoints), `m
 `mdb/campaign_bots.py` (picked up through `scenarios/bots.py`), worker `mdb.worker.campaign`. The agent plays the real Serpulo campaign;
 the episode owns a data directory (`runs/<episode>/data`: `settings.bin` + `saves/`) and a worker JVM started with `--campaign`.
 
-| Scenario | Start | Goal | Budget |
+| Scenario | Start | Passes when | Budget |
 | --- | --- | --- | --- |
-| `campaign/serpulo-full` | fresh data directory | ladder of the 29 named sectors (weight = max(1, difficulty)) 0.8 + tech tree fraction 0.2 | 20 game hours (4,320,000 ticks), 3000 turns, 30,000 calls |
-| `campaign/ch1-ground-zero` | fresh | capture groundZero 0.5, base on frozenForest 0.25, six tech nodes 0.25 | 60 game minutes |
-| `campaign/ch2-frozen-forest` | checkpoint `ch1-done` | capture frozenForest 0.7, four tech nodes 0.3 | 90 game minutes |
+| `campaign/serpulo-full` | fresh data directory | all 29 named sectors captured (practically: report the `milestones` list) | 20 game hours (4,320,000 ticks), 3000 turns, 30,000 calls |
+| `campaign/ch1-ground-zero` | fresh | groundZero captured (the episode ends there) | 60 game minutes |
+| `campaign/ch2-frozen-forest` | checkpoint `ch1-done` | frozenForest captured. The map holds its wave timer behind the objective chain (world processor: `getflag done` -> `setrule waveTimer`), so waves start once the chain up to the Arc is built; research of graphite-press, combustion-generator, power-node, battery and arc is part of that chain | 90 game minutes |
 
-`campaign:` block (YAML): `planet: serpulo`, `checkpoint: checkpoints/<name>` (a directory under the scenario root), `ladder: all | [preset names] | none`,
-`reach: [preset names]` (a base exists there), `tech: all | [node names] | none`, `weights: {ladder, reach, tech}`. Score = weighted mean of the component
-fractions (0-1); `score.components` lists what was reached, `tie_breaks.ticks_used` is the campaign time (fewer is better). The hidden community presets
+`campaign:` block (YAML): `planet: serpulo`, `checkpoint: checkpoints/<name>` (a directory under the scenario root), `ladder: all | [preset names] | none` (**the sectors that must be captured to pass**),
+`reach: [preset names]` (a base exists there), `tech: all | [node names] | none`, `weights: {ladder, reach, tech}` (the last three only shape the secondary `score.raw`: weighted mean of the component
+fractions, 0-1; `score.components` lists what was reached). `tie_breaks.ticks_used` is the campaign time. The hidden community presets
 (46 `sector-serpulo-<id>` maps plus cruxscape, fallenVessel, geothermalStronghold = 49) never count: no tech node and no ladder entry.
 Campaign time is the sum of the ticks played in all sectors (`Engine.tickOffset`); time spent in a sector the agent left is not simulated except the
 universe turns that add production to the other bases.
@@ -176,5 +185,5 @@ checkpoint into its data directory and also keeps the copy as `runs/<episode>/ca
 `campaign-start/` into a fresh JVM, re-runs `campaign_start` and interleaves those calls with `actions.jsonl`, comparing keyframe hashes, the final state
 hash, the campaign score inputs and the score.
 
-**Baselines.** `idle` = waits only; `reference` exists for ch1 (the Ground Zero tutorial: hand-mine, research, drills + routers + duos, scatter, 10 waves,
-launch). The fingerprint of a campaign baseline has an extra `campaign` part (worker campaign sources, campaign modules, checkpoint hash).
+**Reference bots.** Only chapter 1 has one (the Ground Zero tutorial: hand-mine, research, drills + routers + duos, scatter, 10 waves, launch); the ch2 and serpulo-full bots were shelved
+(owner, 2026-11-06) now that scores are pass/fail. Their idle runs are the sanity baselines (fail).

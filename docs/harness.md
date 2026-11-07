@@ -74,7 +74,7 @@ A **scenario set** is `scenarios/sets/<name>.yaml`: `id`, `title`, `scenarios:` 
 ```
 results/<bundle>/
   bundle.json        lane (verified | self_reported), set, model, seeds, harness record (name/version, system-prompt sha256, context policy, model + reasoning), mdb git revision
-  episodes.jsonl     one row per episode: scenario, seed, episode id, run_dir, finish_reason, score, outcome, efficiency, harness stop/retries
+  episodes.jsonl     one row per episode: scenario, seed, episode id, run_dir, finish_reason, passed, tool_calls_to_pass, turns_to_pass, ticks_to_pass, milestones (campaign), score (raw diagnostic), outcome, efficiency, harness stop/retries
   episodes/<id>/     metrics.json (copy) and `run` -> runs/<id>/ (transcript, actions, keyframes, harness.jsonl, tokens.jsonl)
   summary.md         the leaderboard of this bundle alone
 ```
@@ -106,10 +106,12 @@ passed to the engine when it differs), `steps` (tick chunks), `advanced`, `tick_
 uv run mdb leaderboard results/<bundle> [results/<bundle2> ...] [--format json] [--out dir] [--include-errors]
 ```
 
-Per (scenario, model, harness+version): n seeds, mean normalized score with a 95% percentile-bootstrap CI (10,000 resamples, fixed
-seed), mean raw score, **superhuman margin** (mean of the unclamped excess above the reference: `max(0, (raw-idle)/(ref-idle) - 1)`),
-and the efficiency means: turns, tool calls, game ticks, output tokens, invalid-action rate, actions per game minute, wall seconds.
-An overall table averages scenario means per model. Infrastructure failures (`provider_error`, harness crash) are excluded and counted.
+Per (scenario, model, harness+version): n seeds, **passed** and the **pass rate** with a 95% Wilson score interval, and the **median tool calls, turns and ticks to pass**
+(over the passing seeds; `null` when none passed), the mean raw diagnostic (waves, enemy core damage, rate, campaign fraction), and the efficiency means: turns, tool calls,
+game ticks, output tokens, invalid-action rate, actions per game minute, wall seconds. The overall table pools episodes per model (passed, pass rate, CI, scenarios passed on every seed,
+median of the per-scenario median tool calls). Campaign rows add a **milestones** table (per sector: seeds that captured it, median tool calls and ticks at the capture).
+Rows from bundles written before the pass/fail scoring have no `passed`; survival and attack rows are derived from their raw score, other old rows count as not passed.
+Infrastructure failures (`provider_error`, harness crash) are excluded and counted. (Owner decision 2026-11-06: no normalization or superhuman margin; `docs/scenarios.md` "Scenario files".)
 
 **Lanes (spec "Fairness", "Reporting rules").** Output has two sections, never averaged together: **Verified** (bundles the operator
 ran: `mdb run`, `bundle.json` `lane: verified`) and **Self-reported** (hand-run episodes with a declared model, harness, version and
@@ -138,8 +140,8 @@ tool; `--format json` adds `per_episode_reference` per row. Episodes from before
 ## 4. Systems track: Inspect runner (`mdb/inspect_tasks.py`)
 
 Each scenario is an Inspect task; a set is a task over (scenario x seed) samples. Per sample the solver creates an episode through the
-operator API, gives the agent the slot's MCP URL and token, lets it play, ends the episode, and the scorer reads `metrics.json` (value =
-normalized score; metadata has raw, superhuman margin, efficiency).
+operator API, gives the agent the slot's MCP URL and token, lets it play, ends the episode, and the scorer reads `metrics.json` (value = 1.0
+when `passed`, else 0.0; metadata has the tool calls, turns and ticks to pass, the raw diagnostic and the efficiency metrics).
 
 ```bash
 uv sync --extra inspect                       # inspect-ai + inspect-swe (not needed for the Models track)

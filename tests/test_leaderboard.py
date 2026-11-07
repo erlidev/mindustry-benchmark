@@ -1,4 +1,4 @@
-"""Leaderboard aggregation: means, bootstrap CIs, superhuman margin, error exclusion, scenario-set loading."""
+"""Leaderboard aggregation: pass rates with Wilson CIs, effort to pass, error exclusion, scenario-set loading."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import json
 
 import pytest
 
-from mdb.leaderboard import bootstrap_ci, render_markdown, summarize
+from mdb.leaderboard import bootstrap_ci, render_markdown, row_passed, summarize, wilson_ci
 from mdb.run import load_set, parse_seeds
 from mdb.scenario import ScenarioError, list_scenarios
 
 
-def mk_bundle(tmp_path, name, model, raws, *, reference=15, idle=1, errors=0):
+def mk_bundle(tmp_path, name, model, raws, *, errors=0):
     b = tmp_path / name
     b.mkdir()
     (b / "bundle.json").write_text(
@@ -29,20 +29,19 @@ def mk_bundle(tmp_path, name, model, raws, *, reference=15, idle=1, errors=0):
     )
     rows = []
     for seed, raw in enumerate(raws):
-        unc = (raw - idle) / (reference - idle)
+        passed = raw >= 15
         rows.append(
             {
                 "scenario": "survival/ground-zero-15",
                 "seed": seed,
                 "episode": f"{name}-{seed}",
                 "run_dir": "",
-                "score": {
-                    "raw": raw,
-                    "idle_baseline": idle,
-                    "reference": reference,
-                    "normalized": max(0.0, min(1.0, unc)),
-                },
-                "outcome": {"won": raw >= 15},
+                "passed": passed,
+                "tool_calls_to_pass": 300 + 10 * seed if passed else None,
+                "turns_to_pass": 90 + seed if passed else None,
+                "ticks_to_pass": 50000 if passed else None,
+                "score": {"raw": raw, "metric": "waves_survived", "target": 15, "passed": passed},
+                "outcome": {"won": passed},
                 "efficiency": {
                     "turns": 100 + seed,
                     "tool_calls": 400,
@@ -75,30 +74,69 @@ def test_bootstrap_ci_properties():
     assert bootstrap_ci([0.0, 1.0, 0.5, 0.5, 1.0]) == (lo, hi)  # deterministic
 
 
-def test_summary_groups_by_scenario_and_model_with_margin_and_efficiency(tmp_path):
+def test_wilson_interval():
+    lo, hi = wilson_ci(5, 5)
+    assert hi == 1.0 and 0.5 < lo < 0.6
+    lo, hi = wilson_ci(0, 5)
+    assert lo == 0.0 and 0.4 < hi < 0.5
+    lo, hi = wilson_ci(3, 5)
+    assert lo < 0.6 < hi
+    assert wilson_ci(0, 0)[0] != wilson_ci(0, 0)[0]  # nan
+
+
+def test_old_rows_without_a_pass_flag_are_derived_from_their_score():
+    assert row_passed({"score": {"metric": "waves_survived", "raw": 15, "target": 15}})
+    assert not row_passed({"score": {"metric": "waves_survived", "raw": 14, "target": 15}})
+    assert row_passed({"score": {"metric": "attack", "raw": 1.4}})
+    assert not row_passed({"score": {"metric": "item_rate", "raw": 500}})
+    assert not row_passed({"passed": False, "score": {"metric": "attack", "raw": 1.4}})
+
+
+def test_summary_groups_by_scenario_and_model_with_pass_rate_and_effort(tmp_path):
     a = mk_bundle(tmp_path, "a", "m1", [15, 15, 8, 20, 12], errors=1)
     b = mk_bundle(tmp_path, "b", "m2", [1, 1, 1])
     s = summarize([a, b])
     rows = {r["model"]: r for r in s["rows"]}
     m1 = rows["m1"]
     assert m1["n"] == 5 and m1["excluded_infra_failures"] == 1
-    assert m1["score_mean"] == pytest.approx((1 + 1 + 7 / 14 + 1 + 11 / 14) / 5)
-    assert m1["superhuman_margin"] == pytest.approx(
-        (5 / 14) / 5
-    )  # only the raw=20 seed beats the reference, unclamped
-    assert m1["score_ci95"][0] <= m1["score_mean"] <= m1["score_ci95"][1]
+    assert m1["passes"] == 3 and m1["pass_rate"] == pytest.approx(0.6)  # raw 15, 15 and 20 reach the target
+    assert m1["pass_ci95"][0] <= 0.6 <= m1["pass_ci95"][1]
+    assert m1["median_tool_calls_to_pass"] == 310  # seeds 0, 1, 3 -> 300, 310, 330
+    assert m1["median_turns_to_pass"] == 91 and m1["raw_mean"] == pytest.approx(14.0)
     assert m1["output_tokens"] == 3000 and m1["turns"] == 102 and m1["invalid_action_rate"] == 0.1
-    assert rows["m2"]["score_mean"] == 0 and rows["m2"]["superhuman_margin"] == 0
+    assert rows["m2"]["pass_rate"] == 0 and rows["m2"]["median_tool_calls_to_pass"] is None
     assert [o["model"] for o in s["overall"]] == ["m1", "m2"]
+    assert s["overall"][0]["passes"] == 3 and s["overall"][0]["scenarios_all_seeds_passed"] == 0
     md = render_markdown(s)
     assert (
-        "| survival/ground-zero-15 | m1 [effort=medium] | reference 1 | 5 (+1 infra failures excluded)" in md
-        and "Superhuman margin" in md
+        "| survival/ground-zero-15 | m1 [effort=medium] | reference 1 | 5 (+1 infra failures excluded) | 3 | 60.0% |"
+        in md
     )
+    assert "Median tool calls to pass" in md and "Superhuman" not in md and "Wilson" in md
     json.dumps(s)  # JSON-serialisable
     assert (
         summarize([a], include_errors=True)["rows"][0]["n"] == 5
     )  # error rows have no score and stay out regardless
+
+
+def test_campaign_milestones_are_aggregated_per_sector(tmp_path):
+    b = mk_bundle(tmp_path, "c", "m1", [15, 8])
+    rows = [json.loads(x) for x in (b / "episodes.jsonl").read_text().splitlines()]
+    rows[0]["milestones"] = [
+        {"sector": "groundZero", "tool_calls": 100, "turns": 20, "ticks": 40000},
+        {"sector": "frozenForest", "tool_calls": 300, "turns": 60, "ticks": 140000},
+    ]
+    rows[1]["milestones"] = [{"sector": "groundZero", "tool_calls": 140, "turns": 25, "ticks": 50000}]
+    (b / "episodes.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    e = summarize([b])["rows"][0]
+    assert e["milestones"]["groundZero"] == {
+        "captured_in": 2,
+        "of": 2,
+        "median_tool_calls": 120,
+        "median_ticks": 45000,
+    }
+    assert e["milestones"]["frozenForest"]["captured_in"] == 1
+    assert "### Campaign milestones" in render_markdown(summarize([b]))
 
 
 def test_scenario_sets_and_seed_specs():
@@ -142,7 +180,9 @@ def mk_run(tmp_path, name, *, declared=None, extra=None, seed=0, raw=10, ref_by_
         "seed": seed,
         "finish_reason": "game_over",
         "outcome": {"won": False},
-        "score": {"raw": raw, "idle_baseline": 1, "reference": 15, "normalized": (raw - 1) / 14},
+        "passed": False,
+        "tool_calls_to_pass": None,
+        "score": {"raw": raw, "metric": "waves_survived", "target": 15, "passed": False},
         "efficiency": eff,
     }
     if declared:

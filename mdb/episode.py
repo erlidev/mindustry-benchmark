@@ -27,7 +27,15 @@ from .api_types import ApiError, ToolResult, cap_untrusted, mark_text_config
 from .pins import BENCHMARK_REVISION, PINNED_ARC_HASH, PINNED_ENGINE_COMMIT, engine_problems
 from .runlog import RunLog
 from .scenario import Scenario, pack_info
-from .scoring import OutcomeTracker, needs_stats, objective_text, progress, score_episode
+from .scoring import (
+    OutcomeTracker,
+    is_passed,
+    needs_stats,
+    objective_text,
+    passes_live,
+    progress,
+    score_episode,
+)
 from .tools import POST_FINISH_OK, PRE_JOIN_OK, TOOL_BY_NAME
 from .worker_client import WorkerClient, WorkerCrashed, WorkerError, WorkerTimeout
 
@@ -170,6 +178,9 @@ class Episode:
         self.t_started: float | None = None
         self.t_finished: float | None = None
         self.forced_turns = 0
+        self.passed_at: dict[str, int] | None = (
+            None  # counters when the pass condition first held (scoring.py)
+        )
         self.extra_info = extra_info or {}
         self.keyframes: list[dict[str, Any]] = []
         self.initial_state_hash: str | None = None
@@ -394,7 +405,7 @@ class Episode:
         if self.finished and name not in POST_FINISH_OK:
             raise ApiError(
                 "episode_finished",
-                f"the episode is over ({self.finish_reason}); final score: {self.result['score'].get('raw') if self.result else '?'}",
+                f"the episode is over ({self.finish_reason}); passed: {(self.result or {}).get('passed', '?')}",
                 reason=self.finish_reason,
             )
         if not self.finished:
@@ -568,6 +579,7 @@ class Episode:
         if self.result is not None:
             return {
                 "metric": self.scenario.scoring.metric,
+                "passed": self.result["passed"],
                 "so_far": self.result["score"]["raw"],
                 "target": self.scenario.scoring.target,
             }
@@ -594,6 +606,7 @@ class Episode:
             d["finish_reason"] = self.finish_reason
             if self.result:
                 d["result"] = self.result["score"]
+                d["passed"] = self.result["passed"]
         if not slot.joined:
             d["hint"] = "call get_briefing to start"
         return d
@@ -603,7 +616,11 @@ class Episode:
         slot.pending.clear()
         if all(s.resigned for s in self.slots):
             self._finish("resigned")
-        return {"finished": self.finished, "score": self.result["score"] if self.result else None}
+        return {
+            "finished": self.finished,
+            "passed": self.result["passed"] if self.result else None,
+            "score": self.result["score"] if self.result else None,
+        }
 
     # ------------------------------------------------------------------ notes / manual / mlog reference
 
@@ -1049,7 +1066,10 @@ class Episode:
             e.get("type") in ("built", "deconstructed") for e in events
         )
         status = self._digest(slot, full=False, events=events, building=building)
-        if over and self._ends_on_game_over():
+        if not over and self.passed_at is None and passes_live(self.scenario) and self._pass_holds_now():
+            self.passed_at = self._pass_marker()
+            self._finish("passed")  # reaching the goal ends the episode
+        elif over and self._ends_on_game_over():
             self._finish("game_over")
         elif self.turns_done >= self.t.max_turns:
             self._finish("turn_limit")
@@ -1073,6 +1093,7 @@ class Episode:
         if self.finished:
             out["finished"] = {
                 "reason": self.finish_reason,
+                "passed": self.result["passed"] if self.result else None,
                 "score": self.result["score"] if self.result else None,
             }
         return out
@@ -1134,6 +1155,30 @@ class Episode:
         slot.applied += len(applied)
         slot.dropped += len(dropped)
         return applied, dropped
+
+    def _pass_marker(self) -> dict[str, int]:
+        """The effort counters at this moment: tool calls so far (this call included), turns, game ticks."""
+        return {
+            "tool_calls": sum(x.total_calls for x in self.slots),
+            "turns": self.turns_done,
+            "ticks": self.tick,
+        }
+
+    def _pass_holds_now(self) -> bool:
+        """Live pass check after a wait (production targets); campaign episodes override it."""
+        stats = None
+        if needs_stats(self.scenario):
+            try:
+                stats = self.worker.call("score_stats")
+            except Exception:  # noqa: BLE001
+                return False
+        out = self.tracker.outcome(
+            self.scenario, wave=self.wave, core_hp=self.core_hp, tick=self.tick, stats=stats
+        )
+        return is_passed(self.scenario, out)
+
+    def _final_score(self, outcome: dict[str, Any]) -> dict[str, Any]:
+        return score_episode(self.scenario, outcome)
 
     def _ends_on_game_over(self) -> bool:
         """Whether the engine's game over ends the episode (False for campaign episodes: a lost sector is not the end)."""
@@ -1376,7 +1421,11 @@ class Episode:
         outcome = self.tracker.outcome(self.scenario, wave=wave, core_hp=self.core_hp, tick=tick, stats=stats)
         if final_hash is not None:
             outcome["final_state_hash"] = final_hash
-        score = score_episode(self.scenario, outcome)
+        score = self._final_score(outcome)
+        if score.get("passed") and self.passed_at is None:
+            self.passed_at = self._pass_marker()  # a game-over win (survival, attack) passes at the end
+        passed = self.passed_at is not None and bool(score.get("passed"))
+        score["passed"] = passed
         attempted = sum(x.attempted for x in self.slots)
         invalid = sum(x.rejected + x.dropped for x in self.slots)
         game_min = max(self.tick, 1) / 3600.0
@@ -1404,6 +1453,10 @@ class Episode:
             "pack": self.scenario.pack,
             "seed": self.seed,
             "finish_reason": reason,
+            "passed": passed,
+            "tool_calls_to_pass": self.passed_at["tool_calls"] if passed and self.passed_at else None,
+            "turns_to_pass": self.passed_at["turns"] if passed and self.passed_at else None,
+            "ticks_to_pass": self.passed_at["ticks"] if passed and self.passed_at else None,
             "outcome": outcome,
             "score": score,
             "efficiency": efficiency,

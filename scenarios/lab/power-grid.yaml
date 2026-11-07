@@ -21,7 +21,7 @@ timing:
 scoring:
   metric: power_rate
   window_minutes: 5
-  target: 900
+  target: 850   # pass threshold (the reference bot reaches ~897)
 knowledge_tools: true
 show_objectives: false
 briefing: |

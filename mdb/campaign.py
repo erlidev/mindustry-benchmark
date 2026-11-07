@@ -9,8 +9,9 @@ automatic unlocks, capture and loss. This module is the service side:
   episode from the captured sectors and the researched tech nodes.
 * checkpoints - a checkpoint is a copy of ``settings.bin`` + ``saves/*.msav``; restoring one means copying it into the data
   directory of a fresh worker JVM (:func:`copy_checkpoint`). Published chapter checkpoints live in ``scenarios/checkpoints``.
-* scoring - :func:`score_campaign`: a weighted ladder of captured named presets, the sectors reached, and the fraction of
-  the tech tree researched; ties are broken by campaign game time used.
+* scoring - the episode *passes* when every ladder sector the scenario names is captured (:func:`pass_names`); it then ends. The
+  per-sector capture moments are reported as ``milestones``. :func:`score_campaign` keeps the weighted fractions (ladder, reach,
+  tech) as secondary diagnostics; ties are broken by campaign game time used.
 
 Hidden community presets (``sector-serpulo-<id>`` and three extra named ones) never count: they have no tech-tree node and
 are not part of the ladder (docs/STATUS.md, 2026-11-05 campaign entry).
@@ -27,7 +28,6 @@ from typing import Any
 from .api_types import ApiError
 from .episode import Episode, Slot
 from .scenario import Scenario, ScenarioError
-from .scoring import normalize
 
 PLANETS = ("serpulo",)
 SPEC_KEYS = {
@@ -178,22 +178,42 @@ def score_components(spec: dict[str, Any], cs: dict[str, Any]) -> dict[str, Any]
     return comp
 
 
+def pass_names(spec: dict[str, Any], cs: dict[str, Any]) -> list[str]:
+    """The sectors that must be captured to pass: the scenario's ladder (``all`` = every named sector the worker lists)."""
+    presets = {p["preset"] for p in cs.get("presets", [])}
+    ladder = spec["ladder"]
+    names = [] if ladder == "none" else (sorted(presets) if ladder == "all" else list(ladder))
+    return [n for n in names if n in presets]
+
+
+def captured_names(cs: dict[str, Any]) -> list[str]:
+    return [p["preset"] for p in cs.get("presets", []) if p.get("captured")]
+
+
+def campaign_passed(spec: dict[str, Any], cs: dict[str, Any]) -> bool:
+    need = pass_names(spec, cs)
+    return bool(need) and set(need) <= set(captured_names(cs))
+
+
 def score_campaign(scenario: Scenario, cs: dict[str, Any], ticks: int) -> dict[str, Any]:
-    """The episode score: ``raw`` (0..1, weighted components), normalised against the idle / reference baselines.
-    Tie-break: campaign game ticks used (fewer is better)."""
+    """The episode score: ``passed`` (every ladder sector captured) and, as diagnostics, ``raw`` (0..1, the weighted fractions of
+    the ladder, reached sectors and tech nodes) with its ``components``. Tie-break: campaign game ticks used (fewer is better)."""
     spec = scenario.campaign
     comp = score_components(spec, cs)
     w = spec["weights"]
     used = {k: w.get(k, 0.0) for k in comp}
     tot = sum(used.values())
     raw = round(sum(used[k] * comp[k]["frac"] for k in comp) / tot, 4) if tot > 0 else 0.0
-    s = normalize(raw, scenario.scoring.idle_baseline, scenario.scoring.reference)
-    s.update(
-        metric="campaign",
-        target=1.0,
-        components={k: v for k, v in comp.items()},
-        tie_breaks={"ticks_used": ticks},
-    )
+    s: dict[str, Any] = {
+        "passed": campaign_passed(spec, cs),
+        "raw": raw,
+        "metric": "campaign",
+        "target": 1.0,
+        "components": {k: v for k, v in comp.items()},
+        "tie_breaks": {"ticks_used": ticks},
+    }
+    need = pass_names(spec, cs)
+    s["pass_sectors"] = {"needed": len(need), "captured": len([n for n in need if n in captured_names(cs)])}
     if cs.get("lost"):
         s["sectors_lost"] = cs["lost"]
     return s
@@ -205,22 +225,26 @@ def required_nodes(spec: dict[str, Any]) -> list[str]:
 
 def objective_text(scenario: Scenario) -> str:
     spec = scenario.campaign
-    parts = []
-    if spec["ladder"] != "none":
-        what = "every named Serpulo sector" if spec["ladder"] == "all" else ", ".join(spec["ladder"])
-        parts.append(f"capture {what} (harder sectors count more)")
+    what = "every named Serpulo sector" if spec["ladder"] == "all" else ", ".join(spec["ladder"])
+    extra = []
     if spec.get("reach"):
-        parts.append(f"establish a base in {', '.join(spec['reach'])}")
+        extra.append(f"a base in {', '.join(spec['reach'])}")
     if spec["tech"] == "all":
-        parts.append("research as much of the tech tree as you can")
+        extra.append("research")
     elif spec["tech"] != "none":
-        parts.append(f"research {', '.join(spec['tech'])}")
+        extra.append(f"researching {', '.join(spec['tech'])}")
     h = scenario.timing.max_ticks / 3600 / 60
     return (
-        "Play the Serpulo campaign: " + "; ".join(parts) + ". "
-        f"Score = weighted share of these goals (0-1); ties are broken by less campaign time used. "
-        f"Budget: {scenario.timing.max_ticks / 3600:.0f} game minutes ({h:.1f} h) of campaign time, plus turn and tool limits. "
-        "A sector is captured when its waves are survived (or its enemy cores destroyed); a destroyed core loses the sector."
+        f"Play the Serpulo campaign. Pass: capture {what}"
+        + (
+            " (the episode ends when the last one falls; each capture is reported with the effort it took)"
+            if spec["ladder"] == "all"
+            else " (the episode ends when it is captured)"
+        )
+        + ". A sector is captured when its waves are survived (or its enemy cores destroyed); a destroyed core loses the sector. "
+        + (f"{' and '.join(extra).capitalize()} help but are not required. " if extra else "")
+        + f"Budget: {scenario.timing.max_ticks / 3600:.0f} game minutes ({h:.1f} h) of campaign time, plus turn and tool limits. "
+        "The result is pass or fail plus the tool calls, turns and game time you needed."
     )
 
 
@@ -231,6 +255,10 @@ class CampaignEpisode(Episode):
     def __init__(self, *a: Any, **kw: Any):
         super().__init__(*a, **kw)
         self._camp_seq = 0
+        self.milestones: list[
+            dict[str, Any]
+        ] = []  # captures during this run: sector + effort counters at the capture
+        self._captured_now = False
         self.campaign_final: dict[str, Any] | None = None
         spec = self.scenario.campaign
         self.extra_info = {
@@ -284,23 +312,40 @@ class CampaignEpisode(Episode):
     def _finish(self, reason: str) -> None:
         if self.finished:
             return
-        cs: dict[str, Any] | None = None
+        self._cs_final: dict[str, Any] = {"presets": [], "tech_done": 0, "tech_total": 1}
         if self.worker is not None and reason != "engine_error":
             try:
                 self.worker.call("campaign_flush")
-                cs = self._campaign_score()
+                self._cs_final = self._campaign_score()
             except Exception as e:  # noqa: BLE001
                 self.error = self.error or f"campaign score failed: {e}"
         super()._finish(reason)
         if self.result is not None:
-            ticks = self.tick
-            score = score_campaign(
-                self.scenario, cs or {"presets": [], "tech_done": 0, "tech_total": 1}, ticks
-            )
-            self.result["score"] = score
-            self.result["outcome"]["campaign"] = cs
-            self.campaign_final = cs
+            self.campaign_final = self._cs_final
+            self.result["milestones"] = self.milestones
             self.runlog.write_json("metrics.json", self.result)
+
+    def _final_score(self, outcome: dict[str, Any]) -> dict[str, Any]:
+        outcome["campaign"] = self._cs_final
+        return score_campaign(self.scenario, self._cs_final, self.tick)
+
+    def _absorb_events(self, events: list[dict[str, Any]]) -> None:
+        super()._absorb_events(events)
+        for e in events:
+            if e.get("type") == "sector_captured":
+                self._captured_now = True
+                if all(m["sector"] != e.get("sector") for m in self.milestones):
+                    m = self._pass_marker()  # called inside the wait: this turn is not counted yet
+                    self.milestones.append({"sector": e.get("sector"), **m, "turns": m["turns"] + 1})
+
+    def _pass_holds_now(self) -> bool:
+        if not self._captured_now:  # the pass condition only changes when a sector is captured
+            return False
+        self._captured_now = False
+        try:
+            return campaign_passed(self.scenario.campaign, self._campaign_score())
+        except Exception:  # noqa: BLE001
+            return False
 
     # ---- scoring
 
@@ -310,15 +355,22 @@ class CampaignEpisode(Episode):
 
     def _score_so_far(self) -> dict[str, Any]:
         if self.result is not None:
-            return {"metric": "campaign", "so_far": self.result["score"]["raw"], "target": 1.0}
+            return {
+                "metric": "campaign",
+                "passed": self.result["passed"],
+                "so_far": self.result["score"]["raw"],
+                "target": 1.0,
+            }
         try:
             s = score_campaign(self.scenario, self._campaign_score(), self.tick)
         except Exception:  # noqa: BLE001
             return {"metric": "campaign", "so_far": 0.0, "target": 1.0}
         return {
             "metric": "campaign",
+            "passed": s["passed"],
             "so_far": s["raw"],
             "target": 1.0,
+            "sectors": s["pass_sectors"],
             "parts": {k: v["frac"] for k, v in s["components"].items()},
         }
 

@@ -13,7 +13,7 @@ from mdb.api_types import cap_untrusted
 from mdb.episode import Episode, id_ranges, merge_runs
 from mdb.manager import EpisodeManager
 from mdb.scenario import ScenarioError, load_scenario, parse_scenario
-from mdb.scoring import normalize, survival_raw
+from mdb.scoring import survival_raw
 
 
 def make_scenario(**timing: Any) -> Any:
@@ -283,7 +283,7 @@ def test_game_over_scores_waves(env):
     assert r.data["reason"] == "game_over" and r.data["finished"]["reason"] == "game_over"
     # counter 7 => 6 waves spawned; the last one killed the core => 5 survived
     assert r.data["finished"]["score"]["raw"] == 5
-    assert r.data["finished"]["score"]["normalized"] == pytest.approx((5 - 1) / 14)
+    assert r.data["finished"]["passed"] is False and ep.result["tool_calls_to_pass"] is None
 
 
 def test_win_scores_target(env):
@@ -294,7 +294,15 @@ def test_win_scores_target(env):
     w.game_over_at = 40
     w.won = True
     r = call(ep, "wait", max_ticks=600)
-    assert r.data["finished"]["score"]["raw"] == 15 and r.data["finished"]["score"]["normalized"] == 1.0
+    assert r.data["finished"]["score"]["raw"] == 15 and r.data["finished"]["passed"] is True
+    # the effort counters: this wait was the third call (get_briefing, wait) and the first turn
+    res = ep.result
+    assert (
+        res["passed"]
+        and res["tool_calls_to_pass"] == 2
+        and res["turns_to_pass"] == 1
+        and res["ticks_to_pass"] == ep.tick
+    )
 
 
 def test_resign_ends_single_slot_episode(env):
@@ -437,9 +445,6 @@ def test_scoring_formulas():
     assert survival_raw(wave=1, won=False, lost=True, target=15) == 0
     assert survival_raw(wave=6, won=False, lost=False, target=15) == 5
     assert survival_raw(wave=20, won=False, lost=False, target=15) == 15
-    n = normalize(18, 2, 14)
-    assert n["normalized"] == 1.0 and n["superhuman_margin"] == pytest.approx(16 / 12 - 1)
-    assert normalize(1, None, None)["normalized"] is None
 
 
 # ------------------------------------------------------------------------------------------------ scenario files

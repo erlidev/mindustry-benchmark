@@ -4,7 +4,6 @@ that the scripted reference bots score and replay exactly on a lab and an attack
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
 from pathlib import Path
 
@@ -29,6 +28,9 @@ from mdb.worker_client import worker_built
 EASY = [e.scenario for e in load_set("core-v1").entries]
 PACK = EASY
 IDLE_ONLY = {"attack/perilous-harbor"}  # no reference bot (owner decision: pass/fail scoring)
+# The generic survival reference bot does not hold Frozen Forest (13 of 15 waves on every seed): the scenario is not shown to be
+# passable by a script yet (docs/scenarios.md "Sanity baselines"). Remove it from this set when a bot passes.
+REFERENCE_DOES_NOT_PASS = {"survival/frozen-forest-15"}
 
 
 def test_pack_composition():
@@ -43,7 +45,7 @@ def test_pack_composition():
 
 
 @pytest.mark.parametrize("sid", PACK)
-def test_scenario_loads_is_public_and_has_fresh_baselines(sid):
+def test_scenario_loads_is_public_and_has_sanity_baselines(sid):
     sc = load_scenario(sid, SCENARIO_DIR)
     assert sc.pack == "dev" and sc.briefing and sc.title
     if sc.map.endswith(".msav"):
@@ -52,20 +54,20 @@ def test_scenario_loads_is_public_and_has_fresh_baselines(sid):
         assert sc.team_rules.get("crux", {}).get("infiniteResources") is True, (
             "attack scenarios set the enemy's team rules explicitly (engine quirk, spec)"
         )
+    # baselines.json (mdb baseline generate) records the sanity runs: the idle bot fails every scenario, the reference bot passes it
+    # (official-map attack scenarios may have no reference bot). They are regression data, not part of the score.
     b = load_baselines(SCENARIO_DIR)[sid]
-    assert not stale_parts(b, sc), (
-        f"{sid}: baselines are stale ({', '.join(stale_parts(b, sc))} changed since they were generated); "
-        f"run `uv run mdb baseline generate --set core-v1 --seeds 0,1,2`"
-    )
-    # official-map attack scenarios may have idle-only baselines (scoring moves to pass/fail; reference bots are optional there)
     kinds = ("idle",) if sid in IDLE_ONLY else ("idle", "reference")
     for kind in kinds:
-        assert len(b[kind]["seeds"]) >= 3 and len(b[kind]["raw"]) == len(b[kind]["seeds"])
-    assert sc.scoring.idle_baseline == b["idle"]["mean"]
+        assert len(b[kind]["seeds"]) >= 3 and len(b[kind]["passed"]) == len(b[kind]["seeds"])
+    assert not any(b["idle"]["passed"]), f"{sid}: the idle bot must not pass"
     if sid not in IDLE_ONLY:
-        assert (
-            sc.scoring.reference == b["reference"]["mean"] and sc.scoring.reference > sc.scoring.idle_baseline
-        )
+        if sid in REFERENCE_DOES_NOT_PASS:
+            assert not any(b["reference"]["passed"]), (
+                f"{sid}: now passes; drop it from REFERENCE_DOES_NOT_PASS"
+            )
+        else:
+            assert all(b["reference"]["passed"]), f"{sid}: the reference bot should pass"
         assert reference_bot_for(sc) is not None  # built-in registry or scenarios/bots.py
 
 
@@ -100,10 +102,25 @@ def test_production_window_uses_last_minutes_only():
     assert p["window_ticks"] == 18000
 
 
-def test_normalize_unclamped_margin():
-    s = scoring.normalize(150.0, 0.0, 100.0)
-    assert s["normalized"] == 1.0 and s["superhuman_margin"] == pytest.approx(0.5)
-    assert scoring.normalize(-5.0, 0.0, 100.0)["normalized"] == 0.0
+def test_pass_conditions_per_metric():
+    gz = load_scenario("survival/ground-zero-15", SCENARIO_DIR)
+    base = {"wave": 15, "won": True, "lost": False, "core_hp": 1.0}
+    assert scoring.is_passed(gz, base)
+    assert not scoring.is_passed(gz, {**base, "won": False, "wave": 9})  # not there yet
+    assert not scoring.is_passed(gz, {**base, "won": False, "lost": True})  # core destroyed
+    atk = load_scenario("attack/fungal-pass", SCENARIO_DIR)
+    assert scoring.is_passed(atk, {"won": True}) and not scoring.is_passed(
+        atk, {"won": False, "enemy": {"removed_fraction": 0.9}}
+    )
+    lab = load_scenario("lab/graphite-chain", SCENARIO_DIR)
+    prod = {"window_full": True, "item_rate": lab.scoring.target, "power_avg": 0.0}
+    assert scoring.is_passed(lab, {"production": prod})
+    assert not scoring.is_passed(lab, {"production": {**prod, "item_rate": lab.scoring.target - 1}})
+    assert not scoring.is_passed(
+        lab, {"production": {**prod, "window_full": False}}
+    )  # the rate must hold over a full window
+    s = scoring.score_episode(lab, {"production": {**prod, "item_rate": 5.0}, "core_hp": 1.0})
+    assert s["passed"] is False and s["raw"] == 5.0  # the raw metric stays as a diagnostic
 
 
 def test_outcome_tracker_values_buildings_by_cost():
@@ -132,14 +149,11 @@ def test_private_pack_is_mounted_from_the_environment(tmp_path, monkeypatch):
     (priv / "survival" / "secret-1.yaml").write_text(
         "id: survival/secret-1\nmap: maps/secret.msav\nbriefing: x\nscoring: {metric: waves_survived, target: 3}\nrules: {winWave: 3}\n"
     )
-    (priv / "baselines.json").write_text(
-        json.dumps({"survival/secret-1": {"idle": {"mean": 1.0}, "reference": {"mean": 3.0}}})
-    )
     with pytest.raises(ScenarioError):
         load_scenario("survival/secret-1")  # not mounted yet
     monkeypatch.setenv(PRIVATE_ENV, str(priv))
     sc = load_scenario("survival/secret-1")
-    assert sc.pack == "private" and sc.scoring.reference == 3.0 and Path(sc.map_file).is_file()
+    assert sc.pack == "private" and Path(sc.map_file).is_file()
     assert "survival/secret-1" in list_scenarios() and "survival/secret-1" not in list_scenarios(SCENARIO_DIR)
     assert load_scenario("lab/graphite-chain").pack == "dev"  # public ids still resolve
     # a private pack ships its own reference bots next to its scenarios (bots.py with REFERENCE_BOTS)
@@ -150,27 +164,23 @@ def test_private_pack_is_mounted_from_the_environment(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "sid,minimum",
-    [
-        ("lab/graphite-chain", 0.95),
-        ("attack/fungal-pass", 0.95),
-        ("survival/stained-mountains-10", 0.95),
-    ],
+    "sid",
+    ["lab/graphite-chain", "attack/fungal-pass", "survival/stained-mountains-10"],
 )
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
-def test_reference_bot_scores_and_replays_exactly(service, sid, minimum):  # noqa: F811
+def test_reference_bot_passes_idle_fails_and_replays_exactly(service, sid):  # noqa: F811
     sc = load_scenario(sid, SCENARIO_DIR)
     idle = service.manager.create(sc, 1, extra_info={"bot": "idle"})
     asyncio.run(play(service.agent_url, idle.slots[0].token, "idle"))
     if not idle.finished:
         idle.abort("bot_done")
-    assert idle.result["score"]["normalized"] == 0.0
+    assert idle.result["passed"] is False and idle.result["tool_calls_to_pass"] is None
     ref = service.manager.create(sc, 1, extra_info={"bot": "reference"})
     asyncio.run(play(service.agent_url, ref.slots[0].token, reference_bot_for(sc)))
     if not ref.finished:
         ref.abort("bot_done")
-    score = ref.result["score"]
-    assert score["normalized"] >= minimum, score
+    assert ref.result["passed"] is True, ref.result["score"]
+    assert ref.result["tool_calls_to_pass"] and ref.result["ticks_to_pass"]
     assert ref.result["efficiency"]["invalid_action_rate"] < 0.1
     rep = replay_episode(ref.run_dir)
     assert rep["match"], rep["failed"]

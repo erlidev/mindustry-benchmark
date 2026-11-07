@@ -12,10 +12,10 @@ Audit of 2026-11-06 (tree at commit `1b4e68e` plus this audit's fixes). Scope: e
 | # | Item | Why it matters | Effort |
 | --- | --- | --- | --- |
 | 1 | **Official-map attack scenarios** (outpost/stronghold/fortress/legion/fungal-pass) and the open fortress/legion decision (armed turrets make both reference bots score 0) | Attack is a v1 scenario family; the easy tier was calibrated against harmless turrets. Another agent owns this; not audited | in progress |
-| 2 | **Campaign reference bots** for `ch2-frozen-forest` and `serpulo-full` (idle baseline only today, so no normalization) and an agent play of `serpulo-full` | Campaign scores cannot be normalized to two baselines; the 20 h budget is untested | 2-4 days |
+| 2 | ~~**Campaign reference bots** for ch2 and serpulo-full~~ **shelved** (owner, 2026-11-06: scores are pass/fail, so no reference scale is needed). Still open: an agent play of `serpulo-full` (the 20 h budget is untested) and of `ch2` (found: frozenForest holds its wave timer behind the objective chain, `docs/scenarios.md`) | Whether each campaign scenario is passable by a model | operator time |
 | 3 | ~~**Single Docker image**~~ **done** (`docker/Dockerfile`, 374 MB, `docker/smoke_test.py` passes; `docs/harness.md` "The benchmark image") | Spec "Packaging" | done |
-| 4 | **`ucontrol build` plan outcomes** reported afterwards (rejected plans fail silently in the engine) | Spec "Rules, fog and displays". Worker change, invalidates baseline fingerprints | 0.5 day + baseline regen |
-| 5 | **`wait` interrupt on sector captured** (campaign) | Spec "Core rule: conditions that always interrupt". Lost works (game over); captured only shows up in the next digest. Worker change in `StepConditions`/`Campaign.settle`, fingerprinted | 2-3 h + baseline regen |
+| 4 | ~~**`ucontrol build` plan outcomes** reported afterwards~~ **done**: `ucontrol_build_rejected` events (`EventLog.watchLogicBuilders`; reasons `banned`, `not_unlocked`, `invalid_placement`) | Spec "Rules, fog and displays" | done |
+| 5 | ~~**`wait` interrupt on sector captured** (campaign)~~ **done**: `sector_captured` / `sector_lost` always end a `wait` (`StepConditions`, `Campaign.captureSerial`) | Spec "Core rule: conditions that always interrupt" | done |
 | 6 | ~~**Leaderboard "self-reported" lane**~~ **done**: `mdb import-runs` makes self-reported bundles (`bundle.json` `lane`), `mdb leaderboard` prints verified and self-reported apart with a web column | Spec "Fairness"/"Reporting rules" | done |
 | 7 | **Campaign port gaps**: launch pads / Accelerator launch paths, derelict carry-over on a lost sector, research pooling order of the desktop UI; validation against the desktop client | Documented in STATUS; no client in this environment | 1-2 days, needs a client |
 | 8 | **Pilot runs to choose observation sizes** on 2-3 models (spec open item) and a published human play-test per scenario | Open research item; sizes are enforced by ceilings in tests, not tuned by pilots | operator time |
@@ -85,7 +85,7 @@ Audit of 2026-11-06 (tree at commit `1b4e68e` plus this audit's fixes). Scope: e
 | All pending applied at the same tick, call order, re-validated; dropped ones reported | Timing | done | `_apply_pending`, `test_dropped_at_apply_reported_in_wait` | Slot rotation is moot with one slot |
 | `wait(max_ticks, until)` bounds 30-3,600, early return not before the minimum advance | Timing | done | `test_until_fires_only_after_min_advance`, `test_max_wait_capped`, `test_wait_with_a_true_condition_still_advances` | Scenario may widen (`max_wait_ticks`, campaign 7,200) |
 | Always interrupts: game over, core destroyed | Timing | done | `StepConditions.check` (`game_over`, `core_destroyed`) | |
-| Always interrupts: sector captured | Timing | partial | `Campaign.settle` handles capture after the frame | A wait does not stop on capture; see remaining work 5. Sector lost = game over, which does stop |
+| Always interrupts: sector captured | Timing | done | `StepConditions` (`sector_captured`, `sector_lost`); `tests/test_campaign.py::test_wait_stops_when_a_sector_is_captured`, `test_sector_loss_is_detected_and_not_the_end` | Fixed here |
 | 13 optional conditions | Timing | done | `StepConditions.java`, `tools.UNTIL`; `test_wave_spawned_until`, `test_enemy_near_and_unit_lost`, `test_item_at_least_core_damage_and_game_over`, `test_building_*`, campaign `research_affordable` | |
 | `wait` returns ticks, events (type, tick, position, entity), dropped actions, digest | Timing | done | `Episode._t_wait` | |
 | `min_advance_ticks` 30, `action_cost_ticks` 5, `max_actions_per_call` 64, `max_calls_per_turn` 50 | Timing | done | `scenario.Timing`; `test_min_advance_and_action_cost`, `test_max_calls_per_turn_and_actions_per_call` | |
@@ -155,7 +155,7 @@ Audit of 2026-11-06 (tree at commit `1b4e68e` plus this audit's fixes). Scope: e
 | Micro/logic/hyper only; world processors never available | Logic | done | `Actions.java:957,1014`, `Actions.checkBlock` (`isPlaceable`) | |
 | Processor `rand` seeded per episode | Logic | done | `Determinism.reseed` seeds `GlobalVars.rand` | |
 | Unit control rules (`logicUnitControl/Build/Deconstruct`) | Logic | done | engine rules, `ScenarioRules` passthrough | |
-| `ucontrol build` plan outcomes reported afterwards | Logic | missing | none | Remaining work 4 |
+| `ucontrol build` plan outcomes reported afterwards | Logic | done | `EventLog.watchLogicBuilders`, `tests/test_worker_gameplay.py::test_ucontrol_build_rejections_are_reported`, `..._of_a_banned_block_is_reported` | Fixed here: event `ucontrol_build_rejected` (block, x, y, reason), once per plan per step |
 | Processor text is `untrusted_text` | Logic / Fairness | done | `Episode._t_read_processor`, `test_message_block_text_is_marked_untrusted_and_capped` | Fixed here: the print buffer was returned as `text`, uncapped. `vars` string values are not yet marked |
 
 ### Game modes and scenario specification
@@ -197,14 +197,14 @@ See section B. v1: one slot per episode, `ScenarioError` for more.
 
 | Requirement | Spec section | Status | Evidence | Note |
 | --- | --- | --- | --- | --- |
-| Normalization `(x - idle) / (ref - idle)` clamped, unclamped superhuman margin | Scoring | done | `mdb/scoring.py`, `test_normalize_unclamped_margin` | |
-| Idle and scripted reference baselines, generated and fingerprinted | Scoring | done | `scenarios/baselines.json`, `mdb baseline generate`, `test_scenario_loads_is_public_and_has_fresh_baselines` | |
+| Normalization `(x - idle) / (ref - idle)` clamped, unclamped superhuman margin | Scoring | **deviates (owner-approved 2026-11-06)** | `mdb/scoring.py` (`is_passed`), `docs/scenarios.md` "Scenario files" | Replaced by a pass condition per scenario: primary result `passed` + `tool_calls_to_pass` / `turns_to_pass` / `ticks_to_pass`; the raw metric is a secondary diagnostic. Owner: "we don't need absolute scores, just whether it can actually pass a level or not, and maybe the number of tool calls it needs" |
+| Idle and scripted reference baselines, generated and fingerprinted | Scoring | **deviates (owner-approved)** | `scenarios/baselines.json`, `mdb baseline generate`, `test_scenario_loads_is_public_and_has_sanity_baselines` | No longer anchors a scale: kept as sanity runs (idle must fail, a reference bot should pass) |
 | Survival metric and tie-breaks (core hp, building value lost) | Scoring | done | `scoring.py`, `test_outcome_tracker_values_buildings_by_cost` | |
 | Attack metric (win + ticks, partial = enemy core health removed, tie = own value lost) | Scoring | done | `test_scoring_attack_orders_wins_above_partial_credit` | |
 | Production metric (items per minute over the last 5 min; power variant) | Scoring | done | `test_production_window_uses_last_minutes_only` | |
 | Campaign metric | Scoring | done | see Campaign | |
 | Efficiency metrics: turns, calls, ticks, tokens, invalid-action rate, actions per minute, wall-clock | Scoring | done | `Episode._finish`, `metrics.json` | Tokens from the reference harness via the operator API |
-| Headline = mean over seeds with 95% bootstrap CIs | Scoring | done | `mdb/leaderboard.py`, `test_bootstrap_ci_properties` | |
+| Headline = mean over seeds with 95% bootstrap CIs | Scoring | **deviates (owner-approved)** | `mdb/leaderboard.py`, `test_summary_groups_by_scenario_and_model_with_pass_rate_and_effort`, `test_wilson_interval` | Pass rate over seeds with a 95% Wilson interval and the median tool calls among passes; campaign rows add per-sector milestones |
 | At least 5 seeds per scenario and model | Scoring | done | `mdb run --seeds` default 5; leaderboard footnote | |
 | Systems rows: model + harness + version; Models rows: model + reasoning setting | Scoring | done | `leaderboard.summarize`, `test_rows_are_model_plus_reasoning_and_different_settings_are_not_merged` | Fixed here: reasoning was stored but not shown, and bundles with different settings merged |
 | Every score links to action logs; replay with `mdb replay` | Scoring | done | rows carry `episode`/`run_dir` | |
@@ -294,6 +294,7 @@ mirror worker and lobby. Still open: "Choose observation sizes with pilot runs o
 | `mine` (hand mining) in campaign episodes; hidden presets excluded from the ladder | STATUS 2026-11-06 milestone 5 |
 | `screenshot` tool (software compositor in a separate render JVM) | STATUS 2026-11-06 screenshot entry |
 | First-frame nondeterminism closed as "not reproducible, 0 in 130" | STATUS 1B, accepted 2026-11-05 (spec checkbox) |
+| Scoring is pass/fail (`passed`, `tool_calls_to_pass`, `turns_to_pass`, `ticks_to_pass`; raw metric secondary) instead of idle/reference normalization with a superhuman margin | STATUS 2026-11-06 "pass/fail scoring" (owner decision) |
 | Host default concurrency 2 episodes (the Docker image uses CPU cores) | AGENTS.md "Host limits" |
 
 Documented deviations with no explicit owner sign-off (listed in the table above as **deviates**): digest notes truncation;

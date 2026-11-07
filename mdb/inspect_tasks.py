@@ -164,7 +164,7 @@ def episode_metrics(op: OperatorClient, episode_id: str) -> dict[str, Any]:
 
 @scorer(metrics=[mean(), stderr()])
 def mdb_score():
-    """Value = normalized score (0-1); metadata carries the raw score, superhuman margin and efficiency metrics."""
+    """Value = 1.0 when the episode passed, else 0.0; metadata carries the effort to pass, the raw diagnostic and efficiency metrics."""
 
     async def score(state: TaskState, target: Target) -> Score:
         eid = state.metadata.get("episode")
@@ -174,15 +174,18 @@ def mdb_score():
             )
         res = await asyncio.to_thread(episode_metrics, operator_from_env(), eid)
         sc = res["score"]
-        norm = sc.get("normalized")
+        passed = bool(res.get("passed"))
         return Score(
-            value=float(norm) if norm is not None else float(sc["raw"]),
-            answer=str(sc["raw"]),
-            explanation=f"{res['scenario']} seed {res['seed']}: raw {sc['raw']}/{sc.get('target')} ({res['finish_reason']})",
+            value=1.0 if passed else 0.0,
+            answer="passed" if passed else "not passed",
+            explanation=f"{res['scenario']} seed {res['seed']}: {'passed' if passed else 'not passed'} (raw {sc['raw']}/{sc.get('target')}, {res['finish_reason']})",
             metadata={
                 "episode": eid,
+                "passed": passed,
+                "tool_calls_to_pass": res.get("tool_calls_to_pass"),
+                "turns_to_pass": res.get("turns_to_pass"),
+                "ticks_to_pass": res.get("ticks_to_pass"),
                 "raw": sc["raw"],
-                "superhuman_margin": sc.get("superhuman_margin"),
                 "efficiency": res.get("efficiency"),
                 "finish_reason": res.get("finish_reason"),
             },

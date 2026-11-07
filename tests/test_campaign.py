@@ -325,17 +325,44 @@ def _err_text(r) -> str:
 
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
 def test_wait_stops_when_a_sector_is_captured(tmp_path):
-    ep = _joined(_mgr(tmp_path))
+    ep = _joined(_mgr(tmp_path), "campaign/serpulo-full")
     try:
         ep.worker.call("debug_capture", {"in": 200})
         w = _tool(ep, "wait", max_ticks=3000).data
         assert w["reason"] == "sector_captured" and w["advanced"] <= 260, w
         ev = [e for e in w["events"] if e["type"] == "sector_captured"]
         assert ev and ev[0]["sector"] == "groundZero"
-        # the next wait is not interrupted by the old capture
+        # not the target of this scenario (all 29 sectors): the episode goes on, and the next wait is not interrupted by the old capture
+        assert not ep.finished
         assert _tool(ep, "wait", max_ticks=120).data["reason"] == "max_ticks"
+        # the milestone is recorded with the effort at that moment
+        (m,) = ep.milestones
+        assert (
+            m["sector"] == "groundZero"
+            and m["turns"] == 1
+            and m["tool_calls"] == 2
+            and m["ticks"] == ep.tick - 120
+        )
     finally:
         ep.abort()
+
+
+@pytest.mark.skipif(not worker_built(), reason="worker not built")
+def test_capturing_the_target_sector_passes_and_ends_the_episode(tmp_path):
+    ep = _joined(_mgr(tmp_path), "campaign/ch1-ground-zero")
+    ep.worker.call("debug_capture", {"in": 200})
+    w = _tool(ep, "wait", max_ticks=3000).data
+    assert (
+        w["reason"] == "sector_captured"
+        and w["finished"]["reason"] == "passed"
+        and w["finished"]["passed"] is True
+    )
+    assert ep.finished and ep.result["passed"] is True
+    assert ep.result["tool_calls_to_pass"] == 2 and ep.result["turns_to_pass"] == 1
+    assert ep.result["ticks_to_pass"] == ep.tick and [m["sector"] for m in ep.result["milestones"]] == [
+        "groundZero"
+    ]
+    assert ep.result["score"]["raw"] < 1.0  # the reach / tech goals are only a diagnostic
 
 
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
@@ -380,7 +407,7 @@ def test_checkpoint_restore_in_fresh_jvm_continues_the_save(tmp_path):
 
 
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
-def test_ch1_reference_bot_scores_and_replays_exactly(tmp_path):
+def test_ch1_reference_bot_passes_and_replays_exactly(tmp_path):
     mgr = _mgr(tmp_path)
     runs = []
     for _ in range(2):
@@ -389,8 +416,9 @@ def test_ch1_reference_bot_scores_and_replays_exactly(tmp_path):
         ep.abort("bot_done")
         runs.append(ep)
     a, b = runs
-    assert a.result["score"]["raw"] == 1.0, a.result["score"]
-    assert a.result["score"]["components"]["reach"]["reached"] == ["frozenForest"]
+    assert a.result["passed"] is True, a.result["score"]
+    assert a.result["finish_reason"] == "passed" and a.result["tool_calls_to_pass"] > 50
+    assert a.result["score"]["components"]["ladder"]["captured"] == ["groundZero"]
     # determinism: the same bot twice ends in the same world and campaign state
     assert a.result["outcome"]["final_state_hash"] == b.result["outcome"]["final_state_hash"]
     assert a.result["outcome"]["campaign"] == b.result["outcome"]["campaign"]

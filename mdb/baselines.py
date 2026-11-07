@@ -1,5 +1,7 @@
-"""Scripted baselines that play through the same tools as an LLM: the idle agent and the ground-zero reference bot
-(the other scenarios' reference bots are in ``mdb/refbots.py``; ``mdb baseline generate`` writes ``baselines.json``).
+"""Scripted bots that play through the same tools as an LLM: the idle agent and the ground-zero reference bot (the other
+scenarios' reference bots are in ``mdb/refbots.py``). Since the pass/fail scoring (docs/scenarios.md) they are regression
+checks, not normalization anchors: the idle bot must *fail* every scenario and a scenario's reference bot should *pass* it.
+``mdb baseline generate`` records both in ``baselines.json`` (pass flags, tool calls to pass, the raw diagnostic).
 
 Both bots talk to a :class:`BotIO`, so they run over the real MCP endpoint (``McpIO``, used by ``mdb baseline`` and
 the integration tests) or straight against the game API (``DirectIO``, fast unit tests).
@@ -334,15 +336,18 @@ def run_baseline_cli(args: Any) -> int:
     svc.start_in_thread()
     scenario = load_scenario(args.scenario)
     raws: list[float] = []
+    passes: list[bool] = []
     try:
         for seed in seeds:
             ep = run_scenario_bot(mgr, svc, scenario, seed, args.bot)
             res = ep.result or {}
             sc = res.get("score", {})
             raws.append(sc.get("raw", 0))
+            passes.append(bool(res.get("passed")))
             print(
-                f"{args.bot} seed {seed}: {sc.get('metric')} {sc.get('raw')} (target {sc.get('target')}) "
-                f"normalized {sc.get('normalized')} reason {res.get('finish_reason')} "
+                f"{args.bot} seed {seed}: {'PASSED' if res.get('passed') else 'not passed'} "
+                f"(tool calls {res.get('tool_calls_to_pass')}, turns {res.get('turns_to_pass')}, ticks {res.get('ticks_to_pass')}) "
+                f"{sc.get('metric')} raw {sc.get('raw')} (target {sc.get('target')}) reason {res.get('finish_reason')} "
                 f"turns {res.get('efficiency', {}).get('turns')} ticks {res.get('efficiency', {}).get('game_ticks')} "
                 f"wall {res.get('efficiency', {}).get('wall_clock_seconds')}s "
                 f"ties {json.dumps(sc.get('tie_breaks'))} -> {ep.run_dir}"
@@ -351,13 +356,16 @@ def run_baseline_cli(args: Any) -> int:
     finally:
         svc.stop()
     if raws:
-        print(f"{args.bot} mean {statistics.mean(raws):.3f} over seeds {seeds}: {json.dumps(raws)}")
+        print(
+            f"{args.bot}: passed {sum(passes)}/{len(passes)} over seeds {seeds}; raw (diagnostic) mean {statistics.mean(raws):.3f}: {json.dumps(raws)}"
+        )
     return 0
 
 
 def generate_baselines(args: Any) -> int:
-    """Run the idle and reference bots over seeds for each scenario and merge the means into the scenario root's
-    ``baselines.json`` (never hand-typed; includes fingerprints so a changed scenario, map, bot, engine or worker is flagged as stale)."""
+    """Run the idle and reference bots over seeds for each scenario and merge the results (pass flags, tool calls to pass, raw
+    diagnostics) into the scenario root's ``baselines.json`` (never hand-typed). The fingerprints record what the bots ran against;
+    a stale entry is informational (the baselines no longer feed the score)."""
     import time
     from pathlib import Path
 
@@ -386,18 +394,24 @@ def generate_baselines(args: Any) -> int:
             table = load_baselines(root)
             entry: dict[str, Any] = {}
             for kind in bots:
-                raws, eps = [], []
+                raws, eps, passed, calls = [], [], [], []
                 for seed in seeds:
                     ep = run_scenario_bot(mgr, svc, scenario, seed, kind)
-                    sc = (ep.result or {}).get("score", {})
-                    raws.append(sc.get("raw", 0))
+                    res = ep.result or {}
+                    raws.append(res.get("score", {}).get("raw", 0))
                     eps.append(ep.id)
-                    print(f"{sid} {kind} seed {seed}: raw {sc.get('raw')}")
+                    passed.append(bool(res.get("passed")))
+                    calls.append(res.get("tool_calls_to_pass"))
+                    print(
+                        f"{sid} {kind} seed {seed}: {'PASSED' if passed[-1] else 'not passed'} (raw {raws[-1]}, tool calls {calls[-1]})"
+                    )
                     sys.stdout.flush()
                 entry[kind] = {
                     "seeds": seeds,
-                    "raw": raws,
-                    "mean": round(statistics.mean(raws), 4),
+                    "passed": passed,
+                    "pass_rate": round(sum(passed) / len(passed), 4) if passed else None,
+                    "tool_calls_to_pass": calls,
+                    "raw": raws,  # secondary diagnostic
                     "episodes": eps,
                 }
             old = table.get(sid, {})
@@ -408,7 +422,7 @@ def generate_baselines(args: Any) -> int:
             table[sid] = old
             (root / BASELINES_FILE).write_text(json.dumps(dict(sorted(table.items())), indent=1) + "\n")
             print(
-                f"{sid}: idle {old.get('idle', {}).get('mean')} reference {old.get('reference', {}).get('mean')} -> {root / BASELINES_FILE}"
+                f"{sid}: idle pass rate {old.get('idle', {}).get('pass_rate')} reference pass rate {old.get('reference', {}).get('pass_rate')} -> {root / BASELINES_FILE}"
             )
     finally:
         svc.stop()

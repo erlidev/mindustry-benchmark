@@ -3,7 +3,7 @@ title: Campaign chapter 2 - capture Frozen Forest
 pack: dev
 map: serpulo
 mode: campaign
-# Starts from the published checkpoint ch1-done (scenarios/checkpoints/ch1-done): Ground Zero is captured, the basics are
+# Pass: capture frozenForest (the episode ends there); tech nodes are a secondary diagnostic. Starts from the published checkpoint ch1-done (scenarios/checkpoints/ch1-done): Ground Zero is captured, the basics are
 # researched and a fresh core stands on Frozen Forest. The checkpoint is a copy of settings.bin + saves/; the worker JVM boots on it.
 campaign:
   planet: serpulo
@@ -27,6 +27,6 @@ knowledge_tools: true
 show_objectives: true
 briefing: |
   Chapter 2 of the Serpulo campaign, resumed from a save: Ground Zero is captured and you have just launched to Frozen Forest
-  (a new core with about 1200 copper, enemies arrive in waves). Capture the sector by surviving 15 waves, and research
-  graphite-press, combustion-generator, power-node and mender with the items of both bases. The map's objectives lead through
-  coal, graphite and power.
+  (a new core with about 1200 copper). Capture the sector by surviving 15 waves: that passes the chapter. Research is paid with the
+  items of both bases. The map's objectives lead through coal, graphite and power, and the map starts its wave countdown only
+  when the last of them (building an Arc) is done.

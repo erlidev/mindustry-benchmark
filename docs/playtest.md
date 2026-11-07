@@ -133,7 +133,7 @@ and 64 actions per call; the episode ends at 400 turns, 108,000 ticks or 4,000 t
 - `uv run mdb episode list` shows phase, tick, wave and score. `mdb episode status <id>` prints the full record including tokens.
 - `runs/<episode>/transcript.jsonl` is every tool call with its result and the wall-clock and tick (tail it while the agent plays).
   `actions.jsonl` is the replay log (applied actions per turn), `episode.json` the versions, seed, scenario and budgets,
-  `metrics.json` the score and efficiency metrics, `final.msav` the final snapshot, `keyframes/` a snapshot every 10 turns.
+  `metrics.json` the result (`passed`, `tool_calls_to_pass`, `turns_to_pass`, `ticks_to_pass`, the raw diagnostic score) and efficiency metrics, `final.msav` the final snapshot, `keyframes/` a snapshot every 10 turns.
 - `uv run mdb episode abort <id>` ends an episode early (it is scored as it stands); `uv run mdb episode export <id>` downloads
   the run directory (without the worker's data dir) as a zip.
 - Live spectating with the official client is not built yet (mirror worker is a later milestone).
@@ -145,7 +145,7 @@ uv run mdb baseline idle --seeds 0,1,2        # only calls wait
 uv run mdb baseline reference --seeds 0,1,2   # scripted bot through the same MCP tools
 ```
 
-Both run an in-process service, play through the real MCP endpoint, and print the waves survived per seed.
+Both run an in-process service, play through the real MCP endpoint, and print pass or fail, the tool calls / turns / ticks to pass and the raw diagnostic per seed. They are sanity runs: the idle bot should fail, the reference bot should pass.
 
 ## Troubleshooting
 
