@@ -324,12 +324,28 @@ def _err_text(r) -> str:
 
 
 @pytest.mark.skipif(not worker_built(), reason="worker not built")
+def test_wait_stops_when_a_sector_is_captured(tmp_path):
+    ep = _joined(_mgr(tmp_path))
+    try:
+        ep.worker.call("debug_capture", {"in": 200})
+        w = _tool(ep, "wait", max_ticks=3000).data
+        assert w["reason"] == "sector_captured" and w["advanced"] <= 260, w
+        ev = [e for e in w["events"] if e["type"] == "sector_captured"]
+        assert ev and ev[0]["sector"] == "groundZero"
+        # the next wait is not interrupted by the old capture
+        assert _tool(ep, "wait", max_ticks=120).data["reason"] == "max_ticks"
+    finally:
+        ep.abort()
+
+
+@pytest.mark.skipif(not worker_built(), reason="worker not built")
 def test_sector_loss_is_detected_and_not_the_end(tmp_path):
     ep = _joined(_mgr(tmp_path))
     try:
         ep.worker.call("debug_lose")
         w = _tool(ep, "wait", max_ticks=60).data
         assert w.get("game_over") and "sector_lost" in w and not ep.finished
+        assert w["reason"] == "sector_lost" and any(e["type"] == "sector_lost" for e in w["events"])
         ov = _tool(ep, "campaign_overview").data
         assert ov["lost"] == ["groundZero"] and ov["bases"] == []
         r = _tool(

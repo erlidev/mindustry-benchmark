@@ -857,3 +857,37 @@ def test_deconstruct_refund_and_errors(gz):
     assert any(e["type"] == "deconstructed" for e in r["events"])
     assert gz.call("list_buildings", {"block": "graphite-press", "detail": "count"})["total"] == 0
     assert gz.call("digest", {"slot": 0})["items"]["copper"] > cu  # refund (deconstructRefundMultiplier 0.5)
+
+
+def test_ucontrol_build_rejections_are_reported(gz):
+    """A processor's `ucontrol build` plan that the engine drops silently (bad tile, banned block) comes back as an event."""
+    gz.call("debug_spawn", {"unit": "poly", "x": 129, "y": 60, "team": "sharded", "count": 1})
+    apply(gz, {"type": "build", "block": "micro-processor", "x": 125, "y": 62})
+    gz.step(900, {"build_queue_empty": True})
+    # (129,55) is the core: not a valid placement
+    code = "ubind @poly\nucontrol build 129 55 @duo 0 0\nwait 1"
+    assert apply(gz, {"type": "write_processor", "x": 125, "y": 62, "code": code})[0]["ok"]
+    r = gz.step(300)
+    ev = [e for e in r["events"] if e["type"] == "ucontrol_build_rejected"]
+    assert ev, r["events"]
+    assert ev[0]["block"] == "duo" and ev[0]["reason"] == "invalid_placement" and (ev[0]["x"], ev[0]["y"]) == (129, 55)
+    assert len(ev) == 1  # reported once per step, not on every retry
+    # a valid plan on free ground is built and not reported
+    code = "ubind @poly\nucontrol build 133 63 @duo 0 0\nwait 1"
+    apply(gz, {"type": "write_processor", "x": 125, "y": 62, "code": code})
+    r = gz.step(600)
+    assert not [e for e in r["events"] if e["type"] == "ucontrol_build_rejected"]
+    assert gz.call("inspect", {"x": 133, "y": 63})["building"]["block"] == "duo"
+
+
+def test_ucontrol_build_of_a_banned_block_is_reported(worker):
+    worker.load("groundZero", "survival", {"loadout": RICH["loadout"], "bannedBlocks": ["duo"]})
+    worker.call("add_player", {"slot": 0, "team": "sharded", "name": "tester"})
+    worker.call("debug_spawn", {"unit": "poly", "x": 129, "y": 60, "team": "sharded", "count": 1})
+    apply(worker, {"type": "build", "block": "micro-processor", "x": 125, "y": 62})
+    worker.step(900, {"build_queue_empty": True})
+    code = "ubind @poly\nucontrol build 133 63 @duo 0 0\nwait 1"
+    apply(worker, {"type": "write_processor", "x": 125, "y": 62, "code": code})
+    r = worker.step(300)
+    ev = [e for e in r["events"] if e["type"] == "ucontrol_build_rejected"]
+    assert ev and ev[0]["reason"] == "banned", r["events"]

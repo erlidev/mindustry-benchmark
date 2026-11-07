@@ -3,9 +3,13 @@ package mdb.worker;
 import arc.*;
 import arc.struct.*;
 import arc.util.serialization.*;
+import mindustry.ai.types.*;
+import mindustry.entities.units.*;
 import mindustry.game.*;
 import mindustry.game.EventType.*;
 import mindustry.gen.*;
+import mindustry.world.*;
+import mindustry.world.blocks.ConstructBlock.*;
 import mindustry.world.blocks.storage.CoreBlock;
 import mindustry.world.blocks.storage.CoreBlock.*;
 
@@ -141,6 +145,7 @@ public final class EventLog{
         removed.clear();
         singles.clear();
         kills = 0;
+        rejectedPlans.clear();
         gameOverSeen = false;
         winner = null;
         coreHealth.clear();
@@ -175,6 +180,7 @@ public final class EventLog{
             }
             coreHealth.put(c.pos(), c.health);
         }
+        watchLogicBuilders();
         worstDamagedFraction = 1f;
         if(damagedThisTick > 0){
             for(var en : damaged){
@@ -183,6 +189,39 @@ public final class EventLog{
                 float f = b.health / b.maxHealth;
                 worstDamagedFraction = Math.min(worstDamagedFraction, f);
             }
+        }
+    }
+
+    // ---- ucontrol build outcomes: the engine drops a rejected plan silently (BuilderComp.updateBuildLogic removes it from the
+    // queue within the tick the processor added it). After every tick the plan of each logic-controlled builder that got a command
+    // this tick is checked: absent from the queue while the tile holds neither the block nor its construction site = rejected.
+    private static final ObjectIntMap<String> rejectedPlans = new ObjectIntMap<>();
+
+    private static void watchLogicBuilders(){
+        Groups.unit.each(u -> {
+            if(u.team != team || !(u.controller() instanceof LogicAI ai) || u.type.buildSpeed <= 0f) return;
+            BuildPlan p = ai.plan;
+            if(p.block == null || p.breaking || ai.controlTimer < LogicAI.logicControlTimeout - 1.5f) return;
+            if(u.plans.contains(p, true)) return; //still queued (out of range, waiting for items)
+            judgePlan(p);
+        });
+    }
+
+    private static void judgePlan(BuildPlan p){
+        Tile t = world.tile(p.x, p.y);
+        if(t == null) return;
+        if(t.block() == p.block) return; //finished
+        if(t.build instanceof ConstructBuild cb && cb.current == p.block) return; //under construction
+        String why;
+        if(state.rules.isBanned(p.block)) why = "banned";
+        else if(!p.block.unlockedNowHost()) why = "not_unlocked";
+        else if(!Build.validPlaceIgnoreUnits(p.block, team, p.x, p.y, p.rotation, true, true)) why = "invalid_placement";
+        else return; //dropped for another reason (a unit in the way): not a rejection
+        String key = p.block.name + "@" + p.x + "," + p.y + ":" + why;
+        int n = rejectedPlans.get(key, 0);
+        rejectedPlans.put(key, n + 1);
+        if(n == 0){
+            singles.add(Jx.obj("type", "ucontrol_build_rejected", "tick", (long)state.tick, "block", p.block.name, "x", p.x, "y", p.y, "reason", why));
         }
     }
 

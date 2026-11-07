@@ -159,6 +159,11 @@ public final class CampaignMethods{
             rpc.register("debug_capture", p -> {
                 require();
                 engine.requireGame();
+                long in = p.integer("in", 0);
+                if(in > 0){ //capture inside a later step (tests that a wait stops on it)
+                    Campaign.debugCaptureTick = (long)state.tick + in;
+                    return Jx.obj("capture_at", Campaign.debugCaptureTick);
+                }
                 mindustry.core.Logic.sectorCapture();
                 return Jx.obj("captured", CampaignJson.sid(Campaign.currentSector()));
             });

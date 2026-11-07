@@ -15,7 +15,7 @@ import static mindustry.Vars.*;
 
 /**
  * Early-exit conditions for {@code step} (spec "Timing model"), parsed from the {@code until} object and evaluated after
- * every tick. Always on: {@code game_over} and {@code core_destroyed}. Optional (all coordinates are tiles):
+ * every tick. Always on: {@code game_over}, {@code core_destroyed} and, in campaign episodes, {@code sector_captured} / {@code sector_lost}. Optional (all coordinates are tiles):
  * {@code core_damaged, building_destroyed, building_damaged: <min_hp_fraction>|{min_hp_fraction}, unit_lost,
  * enemy_near: {x,y,radius}, wave_spawned, wave_in: <seconds>, build_queue_empty, item_at_least: {item,amount},
  * power_balance_below: <per second>, objective_completed, team_message, tick_at_least: <tick>}.
@@ -39,7 +39,7 @@ public class StepConditions{
     private java.util.Set<String> affordableAtStart = java.util.Set.of();
     public Team team = Team.sharded;
 
-    private int startWave;
+    private int startWave, startCaptures, startLosses;
     private float prevWavetime;
     private int prevPending;
     private int startMessages;
@@ -104,7 +104,7 @@ public class StepConditions{
                 }
                 default -> throw RpcException.invalidParams("unknown until condition '" + e.key + "'; valid: core_damaged, building_destroyed, "
                     + "building_damaged, unit_lost, enemy_near, wave_spawned, wave_in, build_queue_empty, item_at_least, power_balance_below, "
-                    + "objective_completed, team_message, tick_at_least, research_affordable (campaign only) (game_over and core_destroyed always apply)");
+                    + "objective_completed, team_message, tick_at_least, research_affordable (campaign only) (game_over, core_destroyed and, in campaign episodes, sector_captured and sector_lost always apply)");
             }
         }
         return c;
@@ -124,6 +124,8 @@ public class StepConditions{
     /** Snapshot baseline values at the start of a step. */
     public void begin(){
         startWave = state.wave;
+        startCaptures = mdb.worker.campaign.Campaign.captureSerial;
+        startLosses = mdb.worker.campaign.Campaign.lossSerial;
         prevWavetime = state.wavetime;
         prevPending = pendingObjectives();
         startMessages = mdb.worker.GameplayMethods.messages.all.size;
@@ -140,6 +142,17 @@ public class StepConditions{
             EventLog.add(Jx.obj("type", "game_over", "tick", (long)state.tick, "winner", w == null ? null : w.name,
                 "won", w == null ? null : w == team));
             reason = "game_over";
+        }
+        //campaign (always on): a captured or lost sector ends the wait, whatever the optional conditions say
+        if(mdb.worker.campaign.Campaign.captureSerial != startCaptures){
+            startCaptures = mdb.worker.campaign.Campaign.captureSerial;
+            EventLog.add(Jx.obj("type", "sector_captured", "tick", (long)state.tick, "sector", mdb.worker.campaign.Campaign.lastCaptured));
+            if(reason == null) reason = "sector_captured";
+        }
+        if(mdb.worker.campaign.Campaign.lossSerial != startLosses){
+            startLosses = mdb.worker.campaign.Campaign.lossSerial;
+            EventLog.add(Jx.obj("type", "sector_lost", "tick", (long)state.tick, "sector", mdb.worker.campaign.Campaign.lastLost));
+            if(reason == null || reason.equals("game_over")) reason = "sector_lost";
         }
         if(EventLog.coreDestroyedThisTick && reason == null) reason = "core_destroyed";
         if(coreDamaged && EventLog.coreDamagedThisTick > 0 && reason == null) reason = "core_damaged";

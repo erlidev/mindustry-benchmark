@@ -150,7 +150,7 @@ Runs up to `max_ticks` frames and returns `{ticks, tick, reason, events: [...], 
 that fired. If the game is already over, returns immediately with `ticks: 0, reason: "game_over"`. Player slots move toward their `move_unit`
 target before each tick (see "Gameplay RPC"). `kills` counts enemy units destroyed during the step.
 
-**Conditions** (`until`; coordinates are tiles; unknown names or bad values are `invalid_params`). `game_over` and `core_destroyed` always interrupt.
+**Conditions** (`until`; coordinates are tiles; unknown names or bad values are `invalid_params`). `game_over` and `core_destroyed` always interrupt, and in campaign episodes so do `sector_captured` and `sector_lost` (the `reason` of the step).
 
 | Condition | Value | Fires when |
 | --- | --- | --- |
@@ -181,6 +181,8 @@ target before each tick (see "Gameplay RPC"). `kills` counts enemy units destroy
 | `built`, `deconstructed` | `blocks: {name: count}` (constructions finished for `team`) |
 | `enemy_near` | `unit, id, x, y, dist, team` |
 | `wave_in`, `item_at_least`, `build_queue_empty`, `power_balance_below`, `objective_completed`, `team_message`, `tick_at_least` | the condition's data |
+| `sector_captured`, `sector_lost` | `sector` (preset name or id); campaign only, always interrupt |
+| `ucontrol_build_rejected` | `block, x, y, reason` (`banned`, `not_unlocked`, `invalid_placement`): a processor's `ucontrol build` plan that the engine dropped silently; once per block/tile/reason per step |
 | `game_over` | `winner` (team name; from `GameOverEvent`, because `state.won` is never set headless), `won` (whether `team` won) |
 
 ### `observe`

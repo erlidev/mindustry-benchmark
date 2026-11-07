@@ -82,6 +82,12 @@ def _event(e: dict[str, Any]) -> str:
     if t == "transfer_failed":
         where = f" at ({e['x']},{e['y']})" if "x" in e else ""
         return f"{at}hand transfer failed{where} ({e.get('code')}): {e.get('msg')}"
+    if t == "sector_captured":
+        return f"{at}SECTOR CAPTURED: {e.get('sector')}"
+    if t == "sector_lost":
+        return f"{at}SECTOR LOST: {e.get('sector')} (core destroyed)"
+    if t == "ucontrol_build_rejected":
+        return f"{at}processor build of {e.get('block')} at ({e.get('x')},{e.get('y')}) was rejected: {e.get('reason')}"
     if t == "game_over":
         return f"{at}GAME OVER winner={e.get('winner')} won={e.get('won')}"
     return f"{at}{t} " + _kv(e, ("type", "tick"))

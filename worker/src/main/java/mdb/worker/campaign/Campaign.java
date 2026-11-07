@@ -44,6 +44,11 @@ public final class Campaign{
     /** Stand-in for {@code Control.saves}: {@code Saves} needs Core.assets and the renderer, so it is allocated without running its constructor. */
     private static Saves saves;
     private static Sector pendingCapture, pendingLoss;
+    /** Counters and last sector of capture / loss events, read by {@code StepConditions} (a wait always stops on them). */
+    public static int captureSerial, lossSerial;
+    public static String lastCaptured, lastLost;
+    /** TEST-ONLY ({@code debug_capture {in}}): capture the played sector at this tick. */
+    public static long debugCaptureTick = -1;
     /** Sectors whose core was destroyed while we were playing them (also persisted in settings as {@code mdb-lost-<planet>-<id>}). */
     public static final Seq<Sector> lost = new Seq<>();
 
@@ -92,9 +97,17 @@ public final class Campaign{
         checkAutoUnlocks();
 
         Events.on(UnlockEvent.class, ev -> checkAutoUnlocks());
-        Events.on(SectorCaptureEvent.class, ev -> pendingCapture = ev.sector);
+        Events.on(SectorCaptureEvent.class, ev -> {
+            pendingCapture = ev.sector;
+            captureSerial++;
+            lastCaptured = sectorName(ev.sector);
+        });
         Events.on(GameOverEvent.class, ev -> {
-            if(state.isCampaign() && state.getSector() != null) pendingLoss = state.getSector();
+            if(state.isCampaign() && state.getSector() != null){
+                pendingLoss = state.getSector();
+                lossSerial++;
+                lastLost = sectorName(state.getSector());
+            }
         });
         Events.run(Trigger.update, Campaign::onUpdate);
     }
@@ -127,6 +140,11 @@ public final class Campaign{
                 if(Core.settings.getInt("mdb-lost-" + p.name + "-" + s.id, 0) > 0) lost.add(s);
             }
         }
+    }
+
+    /** Preset name when the sector has one, else its id. */
+    public static String sectorName(Sector s){
+        return s.preset != null ? s.preset.name : String.valueOf(s.id);
     }
 
     public static Fi sectorFile(Sector s){
@@ -165,6 +183,10 @@ public final class Campaign{
         CoreBuild core = state.rules.defaultTeam.core();
         if(core != null) core.items.each((i, a) -> i.unlock());
 
+        if(debugCaptureTick >= 0 && state.tick >= debugCaptureTick){
+            debugCaptureTick = -1;
+            mindustry.core.Logic.sectorCapture();
+        }
         settle();
         if(state.updateId % 60 == 0) checkAutoUnlocks();
     }
